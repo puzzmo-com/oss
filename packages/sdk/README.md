@@ -92,6 +92,11 @@ questions over its whole page, dimming the table too. Check first, and use the g
 | `sdk.canConfirm()`             | Whether the host draws `sdk.confirm()`'s question.                              |
 | `sdk.confirm({ title, text })` | A yes/no question over the host's page; resolves true when the player confirms. |
 
+Others at the table see the board the game shows with `sdk.table.updateGameState(input, { puzzleString?, stat? })`,
+and a status line under the player's name: the round's clock, which the SDK adds itself from its timer (pausing with it), and
+`stat`, one number the game chooses to share with its label ready to show, e.g. `{ value: 34, label: "moves" }`
+reads "3:12 · 34 moves". Send the stat with every call; a label is at most 16 characters.
+
 ### Game State
 
 | Method                                                    | Description                                          |

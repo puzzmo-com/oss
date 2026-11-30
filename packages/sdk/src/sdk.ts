@@ -147,9 +147,16 @@ export interface SDKTable {
    * `gameLoaded()`, then on every change: neighbours only see a player once it has been called, so a game that waits
    * for the first move hides its player until then. Pass `puzzleString` on the first call and whenever the puzzle
    * changes (a new deal), and leave it out otherwise; the host sends the latest at most once a second.
+   *
+   * Others see a status line under the player's name: the round's clock, which the SDK adds itself, and `stat`, one
+   * number the game chooses to share with its label ready to show, e.g. `{ value: 34, label: "moves" }`. Send it with
+   * every call; a label is at most 16 characters.
    */
-  updateGameState: (inputString: string, opts?: { puzzleString?: string }) => void
+  updateGameState: (inputString: string, opts?: { puzzleString?: string; stat?: SDKTableStat }) => void
 }
+
+/** The one number a game shares at the table beside the round's clock, its label ready to show */
+export type SDKTableStat = { value: number; label: string }
 
 /** An achievement the server decided a round unlocked, as the `achievementsUnlocked` event hands it over */
 export type SDKUnlockedAchievement = {
@@ -639,6 +646,10 @@ export const createPuzzmoSDK = <const Plugins extends readonly SDKPlugin[] = []>
   // Mirrors what the host holds, so get() reflects the game's own writes within a session
   let storedState: SDKStoredState | null = null
   let lastRunEndedAtSecs = 0
+  // Where the open round began on the timer, for the table's clock; null when the game logs no rounds
+  let roundStartedAtSecs: number | null = null
+  // What the game last showed the table, sent again with a new clock when the timer pauses or resumes
+  let lastTableState: { inputString: string; stat?: SDKTableStat } | null = null
   // Events logged in the round in progress, so each batch says where it starts and a resend is harmless
   let roundLogLength = 0
   // A resumed deal waiting on the host to find its round, so only it can be told the round is lost
@@ -718,6 +729,8 @@ export const createPuzzmoSDK = <const Plugins extends readonly SDKPlugin[] = []>
     internalTimer._init()
     startTimerIntervals()
     emit("start")
+    // A game shows the table its board before it starts, so its clock only starts here
+    resendTableStatus()
   })
 
   // Shared by the host-sent PAUSE_GAME/RESUME_GAME messages and the game-initiated
@@ -733,8 +746,30 @@ export const createPuzzmoSDK = <const Plugins extends readonly SDKPlugin[] = []>
     if (internalTimer.isPaused() !== wasPaused) emit("resume")
   }
 
-  hostAPI.onMessage("PAUSE_GAME", pauseTimer)
-  hostAPI.onMessage("RESUME_GAME", resumeTimer)
+  // The table's clock for the round on screen, from its start, or from the last run's end for a game logging no rounds
+  const tableStatus = (stat?: SDKTableStat) => {
+    const timerSecs = internalTimer.timeWithoutPenaltySecs()
+    const from = roundStartedAtSecs ?? lastRunEndedAtSecs
+    // A timer reset since (a retry restarts it) leaves it short of the start, so the clock reads from the reset
+    const secs = Math.max(0, Math.floor(timerSecs >= from ? timerSecs - from : timerSecs))
+    return { secs, running: !internalTimer.isPaused(), ...(stat ? { stat: { value: stat.value, label: stat.label } } : {}) }
+  }
+  // Neighbours' pages count the clock on themselves, so they hear when it stops and starts
+  const resendTableStatus = () => {
+    if (!lastTableState) return
+    hostAPI.sendMessage("UPDATE_TABLE_GAME_STATE", { inputString: lastTableState.inputString, status: tableStatus(lastTableState.stat) })
+  }
+  const pauseThenTell = () => {
+    pauseTimer()
+    resendTableStatus()
+  }
+  const resumeThenTell = () => {
+    resumeTimer()
+    resendTableStatus()
+  }
+
+  hostAPI.onMessage("PAUSE_GAME", pauseThenTell)
+  hostAPI.onMessage("RESUME_GAME", resumeThenTell)
 
   hostAPI.onMessage("SETTINGS_UPDATE", (data) => {
     currentSettings = { ...currentSettings, ...data }
@@ -831,8 +866,8 @@ export const createPuzzmoSDK = <const Plugins extends readonly SDKPlugin[] = []>
     setPenalty: (ms: number) => internalTimer.setPenalty(ms),
     isPaused: () => internalTimer.isPaused(),
     isRunning: () => internalTimer.isRunning(),
-    pause: pauseTimer,
-    resume: resumeTimer,
+    pause: pauseThenTell,
+    resume: resumeThenTell,
   }
 
   // Wire up plugins. Each gets the host transport (open to the full protocol), the timer, and
@@ -997,11 +1032,15 @@ export const createPuzzmoSDK = <const Plugins extends readonly SDKPlugin[] = []>
     rounds: {
       start: (opts) => {
         roundLogLength = 0
+        roundStartedAtSecs = internalTimer.timeWithoutPenaltySecs()
         awaitingResume = false
         hostAPI.sendMessage("START_REPEATABLE_ROUND", { reason: opts.reason, ...(opts.puzzleKey ? { puzzleKey: opts.puzzleKey } : {}) })
       },
       resume: (opts) => {
         roundLogLength = opts.events.length
+        // The round has run as long as its last event, in ms from its start, so the clock carries on from there
+        const lastEventMs = Number(opts.events[opts.events.length - 1]?.[0]) || 0
+        roundStartedAtSecs = internalTimer.timeWithoutPenaltySecs() - lastEventMs / 1000
         awaitingResume = true
         hostAPI.sendMessage("RESUME_REPEATABLE_ROUND", {
           events: opts.events.map((ev) => [...ev]),
@@ -1022,9 +1061,11 @@ export const createPuzzmoSDK = <const Plugins extends readonly SDKPlugin[] = []>
 
     table: {
       updateGameState: (inputString, opts) => {
+        lastTableState = { inputString, ...(opts?.stat ? { stat: opts.stat } : {}) }
         hostAPI.sendMessage("UPDATE_TABLE_GAME_STATE", {
           inputString,
           ...(opts?.puzzleString !== undefined ? { puzzleString: opts.puzzleString } : {}),
+          status: tableStatus(opts?.stat),
         })
       },
     },

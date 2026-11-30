@@ -7,6 +7,7 @@ export type {
   GameReadyResult,
   SDKConfirmOptions,
   SDKPoolPuzzle,
+  SDKTableStat,
   SDKEventMap,
   SDKEventType,
   SDKTimer,

@@ -1031,6 +1031,11 @@ export type MessagesSentFromEmbed = {
   UPDATE_TABLE_GAME_STATE: {
     inputString: string
     puzzleString?: string
+    /**
+     * Where the player's round stands, for the status line under their name at others' tables: its clock, added by the SDK
+     * to every snapshot, and the one stat the game shares (`sdk.table.updateGameState`'s `stat`).
+     */
+    status?: { secs: number; running: boolean; stat?: { value: number; label: string } }
   }
 
   /**
