@@ -464,8 +464,12 @@ export type AchievementCounterDescription = {
    * keep one value, `streak` counts rounds in a row where the fact was true, and `distinct` counts different values
    */
   op: "sum" | "max" | "min" | "latest" | "first" | "streak" | "distinct"
-  /** Which totals to keep: across all time, for Puzzmo's day (as the daily), and for each puzzle. Defaults to `["lifetime"]`. */
-  windows?: ("lifetime" | "today" | "puzzle")[]
+  /**
+   * Which totals to keep: across all time, for Puzzmo's day (as the daily), for each puzzle, and for the player's
+   * sitting, their rounds with no half hour gone quiet between moves. Defaults to `["lifetime"]`. A sitting is one
+   * player's, so an `everyone` counter keeps the other windows only.
+   */
+  windows?: ("lifetime" | "today" | "puzzle" | "sitting")[]
   /**
    * Also keep the total across everyone who plays the game, read as `game.everyone.*`. Defaults to false. Not for a
    * `distinct` counter: an upload with one is refused, since everyone's totals are numbers rather than sets.

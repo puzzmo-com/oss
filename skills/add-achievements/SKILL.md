@@ -116,7 +116,7 @@ The user's access tokens live in `~/.puzzmo/config.json` as `pzt-`-prefixed JWTs
    - Rules can read `round.*` (your facts), `game.player.*` and `game.everyone.*` (your counters), and Puzzmo's own names, which `get_achievements_status` lists under `vocabulary`.
    - Tiers are basic, fancy, rare and mythic. `status` defaults to draft, and `timing: "duringRound"` marks one that can unlock mid-round.
    - Use `evaluate_expression` against the team's rounds to tune a threshold before settling on it.
-   - `problems` stop the import. `warnings` mean it imports but won't unlock on that build. Leave `siteMapping` out unless Puzzmo asks for it.
+   - `problems` stop the import. `warnings` mean it imports but won't unlock on that build. Leave `siteMapping` and `families` out unless Puzzmo asks for them. If the game is in one of Puzzmo's families (`get_achievements_status` lists them), call `get_achievement_families` and report every fact it lists, following its `guide` and each fact's `howTo`.
    - Give the file to the user to send to Puzzmo, who import it. Nothing here writes achievements.
 
 10. Once a build with the server bundle is live and the game's achievements are in, mark "Achievements" done with `set_game_features`.
