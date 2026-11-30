@@ -175,6 +175,18 @@ export type BootstrapGameData = {
   repeatable?: boolean
   /** For a repeatable game whose puzzles come from the host: the first one, drawn at boot. */
   repeatablePuzzle?: { key: string; puzzle: string } | null
+  /**
+   * The deal the player left mid-way: the repeat-play round the server has open for them, with its pool key and puzzle
+   * (null for a game that makes its own), its log and the resets before it. The round is the only copy of a deal in
+   * progress, so the game rebuilds its board from this (`sdk.rounds.inProgress()`). Null when none is open, and absent
+   * when the host can't say, such as on a second READY.
+   */
+  repeatableOpenRound?: {
+    puzzleKey: string | null
+    puzzle: string | null
+    events: (readonly [number, ...(number | boolean | string | null)[]])[]
+    resets: number
+  } | null
   /** Color scheme and design tokens the game should render with. */
   theme: Theme
   /** Structured context the host provides to the game. */
@@ -1017,8 +1029,8 @@ export type MessagesSentFromEmbed = {
   /**
    * A deal resumed after a reload picks its round back up. `events` is the whole log the game saved for the deal; the
    * host asks the server for the open round on `puzzleKey` and sends only what the server lacks. With no such round,
-   * or a server holding more than the game saved, the deal plays on without one and its win counts as an untracked
-   * run. Send via `sdk.rounds.resume()`.
+   * or a server holding more than the game saved, the host answers `REPEATABLE_ROUND_LOST` and the game deals afresh.
+   * Send via `sdk.rounds.resume()`.
    */
   RESUME_REPEATABLE_ROUND: {
     puzzleKey?: string
@@ -1154,6 +1166,12 @@ export type MessagesReceived = {
       isSiteAchievement: boolean
     }[]
   }
+  /**
+   * The deal the game resumed with `RESUME_REPEATABLE_ROUND` has no round the server can carry on: it closed after two
+   * quiet hours, another deal started since, or the server holds more of its log than the game saved. Nothing played
+   * on it could unlock an achievement, so the game drops the deal and starts a new one. `sdk.on("roundLost")` hears it.
+   */
+  REPEATABLE_ROUND_LOST: object
   /** The bootstrap payload containing puzzle data, theme, and existing gameplay state. Received in response to `READY`. */
   READY_DATA: BootstrapGameData
   /** Sent by REPLs and dev tooling to reset the game with a revised puzzle string without a full reload. */

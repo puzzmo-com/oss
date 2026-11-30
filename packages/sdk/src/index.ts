@@ -13,6 +13,7 @@ export type {
   SDKKeyboard,
   SDKHaptics,
   SDKRounds,
+  SDKRoundInProgress,
   SDKRoundEvent,
   SDKRoundEventValue,
   SDKUnlockedAchievement,

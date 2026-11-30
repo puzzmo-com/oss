@@ -101,11 +101,27 @@ export interface SDKRounds {
   /** Adds events to the round's log, in the order they happened. The host sends them on in batches. */
   log: (...events: SDKRoundEvent[]) => void
   /**
-   * Picks the round back up for a deal resumed after a reload, instead of `start()`: `events` is the whole log saved
-   * with the deal, and later `log()` calls carry on from it. Save the log with the deal for this. When the server has
-   * no round on that key, or more of it than was saved, the deal plays on without a round and its win still counts.
+   * Picks the round back up for a deal resumed after a reload, instead of `start()`: `events` is the round's whole log
+   * (`inProgress().events`), and later `log()` calls carry on from it. When the round closed after the
+   * boot, the SDK emits `roundLost`: drop the deal and `start()` a new one, as nothing played on it can unlock anything.
    */
   resume: (opts: { puzzleKey?: string; events: readonly SDKRoundEvent[] }) => void
+  /**
+   * The deal the player left mid-way, as the server holds it: the round it has open, with its pool key and puzzle (null
+   * for a game that makes its own), its log so far and the resets before it. The round is the only copy of a deal in
+   * progress, so don't save one: rebuild the board by replaying `events` on the puzzle, then `resume()` with them. Null
+   * when no round is open, or the open one has gone quiet for two hours, and then the deal `gameReady()` handed over plays.
+   */
+  inProgress: () => SDKRoundInProgress | null
+}
+
+/** A deal left mid-way, as `rounds.inProgress()` hands it back */
+export type SDKRoundInProgress = {
+  puzzleKey: string | null
+  puzzleString: string | null
+  events: readonly SDKRoundEvent[]
+  /** Resets of this deal before the round began */
+  resets: number
 }
 
 /**
@@ -354,6 +370,7 @@ export type SupportedIncomingMessages = Pick<
   | "KEYBOARD_CURSOR_END"
   | "PUZZLE_DATA"
   | "ACHIEVEMENTS_UNLOCKED"
+  | "REPEATABLE_ROUND_LOST"
 >
 
 type MessageHandler<T extends keyof SupportedIncomingMessages> = (data: SupportedIncomingMessages[T]) => void
@@ -373,6 +390,11 @@ export type SDKEventMap = {
   keyboardCursorEnd: void
   /** The repeat-play round in progress or just finished unlocked these. The host shows them over the game; a game need not. */
   achievementsUnlocked: { achievements: SDKUnlockedAchievement[] }
+  /**
+   * The deal passed to `rounds.resume()` has no round on the server, so nothing played on it can unlock an achievement.
+   * Drop the deal and start a new one with `rounds.start({ reason: "new" })`. Not sent once the game has started a round.
+   */
+  roundLost: void
 }
 
 export type SDKEventType = keyof SDKEventMap
@@ -588,6 +610,8 @@ export const createPuzzmoSDK = <const Plugins extends readonly SDKPlugin[] = []>
   let lastRunEndedAtSecs = 0
   // Events logged in the round in progress, so each batch says where it starts and a resend is harmless
   let roundLogLength = 0
+  // A resumed deal waiting on the host to find its round, so only it can be told the round is lost
+  let awaitingResume = false
   let warnedStorageUnsaved = false
   const getCompleted = () => getGameplay()?.completed ?? false
 
@@ -690,6 +714,12 @@ export const createPuzzmoSDK = <const Plugins extends readonly SDKPlugin[] = []>
   hostAPI.onMessage("KEYBOARD_CURSOR_CHANGE", (data) => emit("keyboardCursorChange", data))
   hostAPI.onMessage("KEYBOARD_CURSOR_END", () => emit("keyboardCursorEnd"))
   hostAPI.onMessage("ACHIEVEMENTS_UNLOCKED", (data) => emit("achievementsUnlocked", data))
+  hostAPI.onMessage("REPEATABLE_ROUND_LOST", () => {
+    // The game may have started a new deal while the host was asking, and that one has a round of its own
+    if (!awaitingResume) return
+    awaitingResume = false
+    emit("roundLost")
+  })
 
   // Puzzle requests in flight, by nonce, each settled by its PUZZLE_DATA or a timeout
   const puzzleRequests = new Map<string, { resolve: (puzzle: SDKPoolPuzzle) => void; reject: (error: Error) => void }>()
@@ -926,14 +956,21 @@ export const createPuzzmoSDK = <const Plugins extends readonly SDKPlugin[] = []>
     rounds: {
       start: (opts) => {
         roundLogLength = 0
+        awaitingResume = false
         hostAPI.sendMessage("START_REPEATABLE_ROUND", { reason: opts.reason, ...(opts.puzzleKey ? { puzzleKey: opts.puzzleKey } : {}) })
       },
       resume: (opts) => {
         roundLogLength = opts.events.length
+        awaitingResume = true
         hostAPI.sendMessage("RESUME_REPEATABLE_ROUND", {
           events: opts.events.map((ev) => [...ev]),
           ...(opts.puzzleKey ? { puzzleKey: opts.puzzleKey } : {}),
         })
+      },
+      inProgress: () => {
+        const open = readyData?.repeatableOpenRound
+        if (!open || !Array.isArray(open.events)) return null
+        return { puzzleKey: open.puzzleKey, puzzleString: open.puzzle, events: open.events, resets: open.resets }
       },
       log: (...events) => {
         if (!events.length) return

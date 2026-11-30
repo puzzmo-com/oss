@@ -156,6 +156,46 @@ describe("a repeatable game with a puzzle pool", () => {
     expect(lastSent("APPEND_REPEATABLE_ROUND_LOG")).toEqual({ from: 2, events: [[300, "u"]] })
   })
 
+  it("hands back the deal left mid-way as the server holds it, for the game to rebuild", async () => {
+    const bootWith = async (repeatableOpenRound?: unknown) => {
+      const sdk = createPuzzmoSDK()
+      const ready = sdk.gameReady()
+      sendFromHost("READY_DATA", { game, repeatable: true, ...(repeatableOpenRound === undefined ? {} : { repeatableOpenRound }) })
+      await ready
+      return sdk
+    }
+    const events = [
+      [0, "d"],
+      [120, "m", 3, 4],
+    ]
+
+    const left = await bootWith({ puzzleKey: "v2/3/18", puzzle: '{"deal":1}', events, resets: 1 })
+    expect(left.rounds.inProgress()).toEqual({ puzzleKey: "v2/3/18", puzzleString: '{"deal":1}', events, resets: 1 })
+    // None open, or a host that doesn't say: the deal gameReady() handed over plays
+    expect((await bootWith(null)).rounds.inProgress()).toBeNull()
+    expect((await bootWith()).rounds.inProgress()).toBeNull()
+  })
+
+  it("tells the game a resumed deal has no round, unless it has started a new one since", () => {
+    const sdk = createPuzzmoSDK()
+    let lost = 0
+    sdk.on("roundLost", () => lost++)
+
+    sendFromHost("REPEATABLE_ROUND_LOST", {})
+    expect(lost).toBe(0)
+
+    sdk.rounds.resume({ puzzleKey: "v2/3/18", events: [[0, "d"]] })
+    sendFromHost("REPEATABLE_ROUND_LOST", {})
+    sendFromHost("REPEATABLE_ROUND_LOST", {})
+    expect(lost).toBe(1)
+
+    // The player dealt again before the host's answer arrived
+    sdk.rounds.resume({ puzzleKey: "v2/3/18", events: [[0, "d"]] })
+    sdk.rounds.start({ reason: "new", puzzleKey: "v2/3/19" })
+    sendFromHost("REPEATABLE_ROUND_LOST", {})
+    expect(lost).toBe(1)
+  })
+
   it("tells the host what the table sees, with the puzzle only when the game passes one", () => {
     const sdk = createPuzzmoSDK()
     sdk.table.updateGameState("state-1", { puzzleString: '{"deal":1}' })
