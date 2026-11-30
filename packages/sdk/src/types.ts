@@ -1019,7 +1019,9 @@ export type MessagesSentFromEmbed = {
   /**
    * What other players at the table see of this game, which the host draws with the game's thumbnail renderer:
    * `inputString` as `UPLOAD_NEW_GAME_STATE` carries it, and `puzzleString` on the first call and whenever the puzzle
-   * changes. Nothing is stored. The host sends the latest at most once a second. Send via `sdk.table.updateGameState()`.
+   * changes. Send the first once the board is built, before `READY_GAME_LOADED`: neighbours only see a player once one
+   * has arrived. Nothing is stored. The host sends the latest at most once a second. Send via
+   * `sdk.table.updateGameState()`.
    */
   UPDATE_TABLE_GAME_STATE: {
     inputString: string
@@ -1167,9 +1169,9 @@ export type MessagesReceived = {
     }[]
   }
   /**
-   * The deal the game resumed with `RESUME_REPEATABLE_ROUND` has no round the server can carry on: it closed after two
-   * quiet hours, another deal started since, or the server holds more of its log than the game saved. Nothing played
-   * on it could unlock an achievement, so the game drops the deal and starts a new one. `sdk.on("roundLost")` hears it.
+   * The deal the game resumed with `RESUME_REPEATABLE_ROUND` has no round the server can carry on: it closed after a
+   * quiet day, another deal started since, or the server holds more of its log than the game saved. Nothing played on
+   * it could unlock an achievement, so the game drops the deal and starts a new one. `sdk.on("roundLost")` hears it.
    */
   REPEATABLE_ROUND_LOST: object
   /** The bootstrap payload containing puzzle data, theme, and existing gameplay state. Received in response to `READY`. */

@@ -46,6 +46,8 @@ export function createPmmgView(loadBundle: () => Promise<unknown>): SimulatorVie
   // What neighbours would see: the game's table state once it sends any, until then its session's puzzle and saves
   let source: "table" | "session" = "session"
   let tablePuzzle: string | null = null
+  /** The game sent READY_GAME_LOADED, after which a table state is overdue */
+  let gameLoaded = false
   /** The latest two moves, the newest last, for replaying the last one */
   const moves: Move[] = []
   /** A move came in while the tab was hidden */
@@ -238,6 +240,10 @@ export function createPmmgView(loadBundle: () => Promise<unknown>): SimulatorVie
     if (stopped)
       rows.push(
         `<div class="pmmg-problem error">The board stopped, as a neighbour's does after its renders fail. Redraw to start again.</div>`,
+      )
+    if (gameLoaded && source === "session")
+      rows.push(
+        `<div class="pmmg-problem warn">The game has loaded but hasn't sent its table state, so at the table nobody sees this player until it does. Call <code>sdk.table.updateGameState(input, { puzzleString })</code> once the board is built, before <code>gameLoaded()</code>, not only after a move.</div>`,
       )
     for (const warning of [...fontWarnings, ...(renderer?.warnings ?? [])])
       rows.push(`<div class="pmmg-problem warn">${escapeHTML(warning)}</div>`)
@@ -573,12 +579,15 @@ export function createPmmgView(loadBundle: () => Promise<unknown>): SimulatorVie
           moves.length = 0
         }
         push({ puzzle, input: data.inputString })
+        refresh()
       } else if (type === "UPLOAD_NEW_GAME_STATE" && source === "session") {
         const input = data?.input?.boardState ?? data?.boardState
         const puzzle = context.state.puzzleData
         if (typeof input === "string" && puzzle !== null) push({ puzzle, input })
-      } else if (type === "READY_GAME_LOADED" && context.state.activeTab === "pmmg") {
-        void activate()
+      } else if (type === "READY_GAME_LOADED") {
+        gameLoaded = true
+        if (context.state.activeTab === "pmmg") void activate()
+        else refresh()
       }
     },
   }

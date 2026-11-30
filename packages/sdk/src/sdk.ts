@@ -90,7 +90,8 @@ export type SDKRoundEvent = readonly [number, ...SDKRoundEventValue[]]
 /**
  * Repeat-play rounds, which the server replays through the game's achievements parser to decide what the
  * player unlocked. A round runs from `start()` to `completeRepeatableRun()`; one the player walks away
- * from closes as abandoned when the next starts, or after two quiet hours.
+ * from closes as abandoned when the next starts, or after a quiet day. While the page is open Puzzmo keeps the round
+ * open, and if it closes anyway (a device asleep for over a day) Puzzmo boots the game again from the server.
  */
 export interface SDKRounds {
   /**
@@ -110,7 +111,7 @@ export interface SDKRounds {
    * The deal the player left mid-way, as the server holds it: the round it has open, with its pool key and puzzle (null
    * for a game that makes its own), its log so far and the resets before it. The round is the only copy of a deal in
    * progress, so don't save one: rebuild the board by replaying `events` on the puzzle, then `resume()` with them. Null
-   * when no round is open, or the open one has gone quiet for two hours, and then the deal `gameReady()` handed over plays.
+   * when no round is open, or the open one has gone quiet for a day, and then the deal `gameReady()` handed over plays.
    */
   inProgress: () => SDKRoundInProgress | null
 }
@@ -131,9 +132,10 @@ export type SDKRoundInProgress = {
 export interface SDKTable {
   /**
    * What other players at the table see of this game: the same strings your thumbnail renderer takes, the input as
-   * `updateGameState()` takes it. Nothing is stored, so keep saving as you do. Pass `puzzleString` on the first call
-   * and whenever the puzzle changes (a new deal), and leave it out otherwise. Call it on every change; the host sends
-   * the latest at most once a second.
+   * `updateGameState()` takes it. Nothing is stored, so keep saving as you do. Call it once the board is built, before
+   * `gameLoaded()`, then on every change: neighbours only see a player once it has been called, so a game that waits
+   * for the first move hides its player until then. Pass `puzzleString` on the first call and whenever the puzzle
+   * changes (a new deal), and leave it out otherwise; the host sends the latest at most once a second.
    */
   updateGameState: (inputString: string, opts?: { puzzleString?: string }) => void
 }
