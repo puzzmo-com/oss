@@ -83,6 +83,15 @@ themselves.
 | `sdk.completeRepeatableRun(run, config?)` | Report a finished run; the timer keeps going for the next one.                        |
 | `sdk.requestPuzzle({ buckets, exclude })` | Another puzzle from the pool, or from `buckets`; `exclude` is the game's recent keys. |
 
+Repeat play's host sits the game on a table with other players' boards around it, so it can ask the game's
+questions over its whole page, dimming the table too. Check first, and use the game's own dialog where it can't
+(the daily, embeds). Settings need nothing from the game: the host shows the ones from `sdk.settings.initialize`.
+
+| Method                         | Description                                                                     |
+| ------------------------------ | ------------------------------------------------------------------------------- |
+| `sdk.canConfirm()`             | Whether the host draws `sdk.confirm()`'s question.                              |
+| `sdk.confirm({ title, text })` | A yes/no question over the host's page; resolves true when the player confirms. |
+
 ### Game State
 
 | Method                                                    | Description                                          |

@@ -176,6 +176,11 @@ export type BootstrapGameData = {
   /** For a repeatable game whose puzzles come from the host: the first one, drawn at boot. */
   repeatablePuzzle?: { key: string; puzzle: string } | null
   /**
+   * Dialogs the host draws over its whole page for the game, so they cover what it draws around the game as well:
+   * `confirm` answers `REQUEST_CONFIRM` (`sdk.confirm()`). Absent where the host draws none; the game then uses its own.
+   */
+  hostDialogs?: { confirm?: boolean }
+  /**
    * The deal the player left mid-way: the repeat-play round the server has open for them, with its pool key and puzzle
    * (null for a game that makes its own), its log and the resets before it. The round is the only copy of a deal in
    * progress, so the game rebuilds its board from this (`sdk.rounds.inProgress()`). Null when none is open, and absent
@@ -1050,6 +1055,18 @@ export type MessagesSentFromEmbed = {
   }
 
   /**
+   * Ask the host to put a yes/no question over its page, where READY_DATA's `hostDialogs.confirm` says it can. The host
+   * answers with `CONFIRM_ANSWER` carrying the same nonce. Send via `sdk.confirm()`.
+   */
+  REQUEST_CONFIRM: {
+    nonce: string
+    title: string
+    text?: string
+    confirmLabel?: string
+    cancelLabel?: string
+  }
+
+  /**
    * Ask the host for another puzzle from the game's pool, from `buckets` when given, else the whole pool.
    * `exclude` is the game's own recent keys, newest last; the host answers with `PUZZLE_DATA` carrying the
    * same nonce. Send via `sdk.requestPuzzle()`.
@@ -1174,6 +1191,8 @@ export type MessagesReceived = {
    * it could unlock an achievement, so the game drops the deal and starts a new one. `sdk.on("roundLost")` hears it.
    */
   REPEATABLE_ROUND_LOST: object
+  /** The host's answer to `REQUEST_CONFIRM`: whether the player confirmed. */
+  CONFIRM_ANSWER: { nonce: string; confirmed: boolean }
   /** The bootstrap payload containing puzzle data, theme, and existing gameplay state. Received in response to `READY`. */
   READY_DATA: BootstrapGameData
   /** Sent by REPLs and dev tooling to reset the game with a revised puzzle string without a full reload. */

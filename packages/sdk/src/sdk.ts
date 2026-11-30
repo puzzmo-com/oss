@@ -52,6 +52,17 @@ export type GameReadyResult = {
   readyData: MessagesReceived["READY_DATA"] | null
 }
 
+/** The question `sdk.confirm()` asks. */
+export type SDKConfirmOptions = {
+  title: string
+  /** The explanation under the title. */
+  text?: string
+  /** The confirming button's text. Defaults to the host's "OK". */
+  confirmLabel?: string
+  /** The cancelling button's text. Defaults to the host's "Cancel". */
+  cancelLabel?: string
+}
+
 /** Another puzzle from the game's pool, as `sdk.requestPuzzle()` resolves it. */
 export type SDKPoolPuzzle = { puzzleKey: string; puzzleString: string }
 
@@ -308,6 +319,22 @@ export interface PuzzmoSDK<Plugins extends readonly SDKPlugin[] = []> {
   table: SDKTable
 
   /**
+   * Whether the host draws `confirm()`'s question over its whole page. Where it doesn't, ask with the game's own
+   * dialog instead. Call after `gameReady()`.
+   */
+  canConfirm: () => boolean
+
+  /**
+   * Ask a yes/no question in a dialog the host draws over its whole page, so it dims what the host draws around the
+   * game too (the table's neighbours, say). Resolves true when the player confirms. Only where `canConfirm()`;
+   * elsewhere it warns and resolves false. A second call while one is showing answers the first with false.
+   *
+   * @example
+   *   const ok = sdk.canConfirm() ? await sdk.confirm({ title: "Reset this deal?", confirmLabel: "Reset" }) : await myOwnDialog()
+   */
+  confirm: (opts: SDKConfirmOptions) => Promise<boolean>
+
+  /**
    * Ask the host for another puzzle from the game's pool, for a repeatable game whose puzzles come from
    * the host (the first arrives with `gameReady()`). Leave `buckets` out to draw from the whole pool, and
    * set it only when the game wants a particular kind of puzzle, such as difficulties chosen by the player:
@@ -352,6 +379,7 @@ export type SupportedOutgoingMessages = Pick<
   | "UPDATE_TABLE_GAME_STATE"
   | "APPEND_REPEATABLE_ROUND_LOG"
   | "REQUEST_PUZZLE"
+  | "REQUEST_CONFIRM"
   | "HIT_CHECKPOINT"
   | "KEYBOARD_UPDATE_CONFIG"
   | "INITIALIZE_SETTINGS"
@@ -373,6 +401,7 @@ export type SupportedIncomingMessages = Pick<
   | "PUZZLE_DATA"
   | "ACHIEVEMENTS_UNLOCKED"
   | "REPEATABLE_ROUND_LOST"
+  | "CONFIRM_ANSWER"
 >
 
 type MessageHandler<T extends keyof SupportedIncomingMessages> = (data: SupportedIncomingMessages[T]) => void
@@ -735,6 +764,16 @@ export const createPuzzmoSDK = <const Plugins extends readonly SDKPlugin[] = []>
     else request.resolve({ puzzleKey: data.puzzle.key, puzzleString: data.puzzle.puzzle })
   })
 
+  // The question the host is showing, settled by its CONFIRM_ANSWER
+  let pendingConfirm: { nonce: string; resolve: (confirmed: boolean) => void } | null = null
+  let confirmCount = 0
+  hostAPI.onMessage("CONFIRM_ANSWER", (data) => {
+    if (!pendingConfirm || pendingConfirm.nonce !== data.nonce) return
+    const { resolve } = pendingConfirm
+    pendingConfirm = null
+    resolve(data.confirmed === true)
+  })
+
   hostAPI.onMessage("RETRY_PUZZLE", () => {
     internalTimer._reset()
     stopTimerIntervals()
@@ -1009,6 +1048,23 @@ export const createPuzzmoSDK = <const Plugins extends readonly SDKPlugin[] = []>
           buckets: opts?.buckets ? [...opts.buckets] : undefined,
           exclude: opts?.exclude ? [...opts.exclude] : undefined,
         })
+      }),
+
+    canConfirm: () => readyData?.hostDialogs?.confirm === true,
+
+    confirm: (opts: SDKConfirmOptions) =>
+      new Promise<boolean>((resolve) => {
+        if (readyData?.hostDialogs?.confirm !== true) {
+          console.warn("[Puzzmo SDK] confirm() was answered no: this host draws no confirm dialog, check canConfirm() first")
+          resolve(false)
+          return
+        }
+        // The host replaces a showing question with the new one, so the old one's answer is no
+        pendingConfirm?.resolve(false)
+        const nonce = `confirm-${++confirmCount}`
+        pendingConfirm = { nonce, resolve }
+        const { title, text, confirmLabel, cancelLabel } = opts
+        hostAPI.sendMessage("REQUEST_CONFIRM", { nonce, title, text, confirmLabel, cancelLabel })
       }),
 
     storage: {
