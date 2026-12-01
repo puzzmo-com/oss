@@ -489,7 +489,9 @@ export type AchievementCounterDescription = {
   windows?: ("lifetime" | "today" | "puzzle" | "sitting")[]
   /**
    * Also keep the total across everyone who plays the game, read as `game.everyone.*`. Defaults to false. Not for a
-   * `distinct` counter: an upload with one is refused, since everyone's totals are numbers rather than sets.
+   * `distinct` counter: an upload with one is refused, since everyone's totals are numbers rather than sets. Its
+   * lifetime and puzzle windows also come for this week, from midnight on Monday, Puzzmo's time, read as
+   * `game.everyone.week.*` and `game.everyone.puzzleWeek.*`.
    */
   everyone?: boolean
   /** Only count rounds where this boolean fact is true */
