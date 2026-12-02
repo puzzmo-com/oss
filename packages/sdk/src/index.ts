@@ -19,6 +19,7 @@ export type {
   SDKRoundEvent,
   SDKRoundEventValue,
   SDKUnlockedAchievement,
+  SDKTableNeighbor,
 } from "./sdk"
 
 export type { SDKPlugin, SDKPluginContext, PluginAPIs, SDKPluginBootstrap } from "./plugins"
@@ -54,6 +55,7 @@ export type {
   TableBoardSprites,
   TableBoardTiming,
   TableBoardUpdate,
+  TableNeighbor,
   ServerBundle,
   ServerCallConfig,
   AchievementsServerCapability,

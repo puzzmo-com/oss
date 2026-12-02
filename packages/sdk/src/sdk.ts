@@ -15,6 +15,7 @@ import type {
   GameSettingsUIComponents,
   SettingsUIOverride,
   AvailableHaptics,
+  TableNeighbor,
 } from "./types"
 
 export type SDK = PuzzmoSDK
@@ -95,6 +96,10 @@ export type SDKRoundEventValue = number | boolean | string | null
  * One entry in a round's log: its time in ms since the round started, then up to 7 values for the server bundle's
  * replay to read. Strings hold at most 64 characters: a pile name or an op, not a payload. The host drops an event
  * that breaks these rules, which leaves the round's log short of what happened, so its replay won't verify.
+ *
+ * An event whose kind (its first value) starts with "@" is something the game saw rather than something the player
+ * did, such as a neighbour's board from `tableNeighbors`. The replay reads it as any other, but Puzzmo leaves it out of
+ * the times it reads off the log: the gaps between moves, sittings, and when a round left open last moved.
  */
 export type SDKRoundEvent = readonly [number, ...SDKRoundEventValue[]]
 
@@ -158,6 +163,9 @@ export interface SDKTable {
 
 /** The one number a game shares at the table beside the round's clock, its label ready to show */
 export type SDKTableStat = { value: number; label: string }
+
+/** A seat neighbour, whatever they're playing, with their latest board, as the `tableNeighbors` event hands them over */
+export type SDKTableNeighbor = TableNeighbor
 
 /** An achievement the server decided a round unlocked, as the `achievementsUnlocked` event hands it over */
 export type SDKUnlockedAchievement = {
@@ -409,6 +417,7 @@ export type SupportedIncomingMessages = Pick<
   | "PUZZLE_DATA"
   | "ACHIEVEMENTS_UNLOCKED"
   | "REPEATABLE_ROUND_LOST"
+  | "TABLE_NEIGHBORS"
   | "CONFIRM_ANSWER"
 >
 
@@ -434,6 +443,13 @@ export type SDKEventMap = {
    * Drop the deal and start a new one with `rounds.start({ reason: "new" })`. Not sent once the game has started a round.
    */
   roundLost: void
+  /**
+   * The player's seat neighbours, whatever they're playing, with their latest boards, whenever one changes: at most
+   * about once a second each, and empty once nobody is beside them. Only a `sameGame` neighbour's board is in this
+   * game's format. To measure a race against them, log what you saw to the round (`sdk.rounds.log`), so the server
+   * bundle replays it with the player's own moves and Puzzmo decides the unlock.
+   */
+  tableNeighbors: { neighbors: SDKTableNeighbor[] }
 }
 
 export type SDKEventType = keyof SDKEventMap
@@ -781,6 +797,7 @@ export const createPuzzmoSDK = <const Plugins extends readonly SDKPlugin[] = []>
   hostAPI.onMessage("KEYBOARD_CURSOR_CHANGE", (data) => emit("keyboardCursorChange", data))
   hostAPI.onMessage("KEYBOARD_CURSOR_END", () => emit("keyboardCursorEnd"))
   hostAPI.onMessage("ACHIEVEMENTS_UNLOCKED", (data) => emit("achievementsUnlocked", data))
+  hostAPI.onMessage("TABLE_NEIGHBORS", (data) => emit("tableNeighbors", data))
   hostAPI.onMessage("REPEATABLE_ROUND_LOST", () => {
     // The game may have started a new deal while the host was asking, and that one has a round of its own
     if (!awaitingResume) return

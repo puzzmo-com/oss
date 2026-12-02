@@ -547,6 +547,27 @@ export type TableBoardCapability = {
   render(update: TableBoardUpdate, sprites: TableBoardSprites): TableBoardScene
 }
 
+/**
+ * A seat neighbour, whatever they're playing, as `TABLE_NEIGHBORS` hands them over: their board is the `puzzle` and
+ * `input` their game last sent the table, the same pair its pmmg bundle draws. Only a neighbour on the same game
+ * (`sameGame`) has a board this game's input codec can read; another game's is in that game's own format. Like the
+ * board itself, it's only as true as the neighbour's client.
+ */
+export type TableNeighbor = {
+  /** Steady for as long as they sit beside the player */
+  seat: string
+  /** The game they're playing, as Puzzmo identifies it: opaque, but the same for everyone playing that game */
+  gameID: string
+  /** Whether they're playing this game, so `puzzle` and `input` are in its own format */
+  sameGame: boolean
+  puzzle: string
+  input: string
+  /** Grows with each newer board, so a game can tell a new one from a repeat */
+  seq: number
+  /** Whether they wear the player's own avatar; only ever true for a signed-in player */
+  sameAvatar: boolean
+}
+
 export type TableBoardUpdate = {
   /** Steady for as long as this board is on the table, for the renderer's own caches. Opaque. */
   board: string
@@ -1199,6 +1220,12 @@ export type MessagesReceived = {
    * hears it.
    */
   REPEATABLE_ROUND_LOST: object
+  /**
+   * The player's seat neighbours at the table, whatever they're playing, each with their latest board and whether it's
+   * this game, whenever one of them changes: at most about once a second each, and empty once nobody is beside them.
+   * `sdk.on("tableNeighbors")` hears it.
+   */
+  TABLE_NEIGHBORS: { neighbors: TableNeighbor[] }
   /** The host's answer to `REQUEST_CONFIRM`: whether the player confirmed. */
   CONFIRM_ANSWER: { nonce: string; confirmed: boolean }
   /** The bootstrap payload containing puzzle data, theme, and existing gameplay state. Received in response to `READY`. */

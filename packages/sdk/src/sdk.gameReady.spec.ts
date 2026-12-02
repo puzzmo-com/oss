@@ -216,6 +216,15 @@ describe("a repeatable game with a puzzle pool", () => {
     expect(heard).toEqual([{ achievements }])
   })
 
+  it("hands the game its seat neighbours' boards", () => {
+    const sdk = createPuzzmoSDK()
+    const heard: unknown[] = []
+    sdk.on("tableNeighbors", (data) => heard.push(data))
+    const neighbors = [{ seat: "s1", gameID: "g", sameGame: true, puzzle: "p", input: "i", seq: 3, sameAvatar: false }]
+    sendFromHost("TABLE_NEIGHBORS", { neighbors })
+    expect(heard).toEqual([{ neighbors }])
+  })
+
   it("refuses state the host would refuse, without keeping it", () => {
     const sdk = createPuzzmoSDK()
     expect(() => sdk.storage.set("x".repeat(64 * 1024 + 1))).toThrow(/byte cap/)
