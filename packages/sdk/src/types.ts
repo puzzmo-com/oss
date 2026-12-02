@@ -1041,10 +1041,10 @@ export type MessagesSentFromEmbed = {
   }
 
   /**
-   * A deal resumed after a reload picks its round back up. `events` is the whole log the game saved for the deal; the
-   * host asks the server for the open round on `puzzleKey` and sends only what the server lacks. With no such round,
-   * or a server holding more than the game saved, the host answers `REPEATABLE_ROUND_LOST` and the game deals afresh.
-   * Send via `sdk.rounds.resume()`.
+   * A deal resumed after a reload picks its round back up. `events` is the round's whole log as `sdk.rounds.inProgress()`
+   * handed it back, not a copy the game saved; the host asks the server for the open round on `puzzleKey` and sends only
+   * what the server lacks. With no such round, or a server holding more events than these, the host answers
+   * `REPEATABLE_ROUND_LOST` and the game deals afresh. Send via `sdk.rounds.resume()`.
    */
   RESUME_REPEATABLE_ROUND: {
     puzzleKey?: string
@@ -1194,8 +1194,9 @@ export type MessagesReceived = {
   }
   /**
    * The deal the game resumed with `RESUME_REPEATABLE_ROUND` has no round the server can carry on: it closed after a
-   * quiet day, another deal started since, or the server holds more of its log than the game saved. Nothing played on
-   * it could unlock an achievement, so the game drops the deal and starts a new one. `sdk.on("roundLost")` hears it.
+   * quiet day, another deal started since, or the game resumed with fewer events than the server holds. Nothing
+   * played on it could unlock an achievement, so the game drops the deal and starts a new one. `sdk.on("roundLost")`
+   * hears it.
    */
   REPEATABLE_ROUND_LOST: object
   /** The host's answer to `REQUEST_CONFIRM`: whether the player confirmed. */

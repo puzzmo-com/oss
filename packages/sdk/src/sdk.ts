@@ -114,8 +114,9 @@ export interface SDKRounds {
   log: (...events: SDKRoundEvent[]) => void
   /**
    * Picks the round back up for a deal resumed after a reload, instead of `start()`: `events` is the round's whole log
-   * (`inProgress().events`), and later `log()` calls carry on from it. When the round closed after the
-   * boot, the SDK emits `roundLost`: drop the deal and `start()` a new one, as nothing played on it can unlock anything.
+   * (`inProgress().events`, not a copy the game saved), and later `log()` calls carry on from it. When the round closed
+   * after the boot, or `events` is shorter than the server's log, the SDK emits `roundLost`: drop the deal and `start()`
+   * a new one, as nothing played on it can unlock anything.
    */
   resume: (opts: { puzzleKey?: string; events: readonly SDKRoundEvent[] }) => void
   /**
