@@ -1151,6 +1151,12 @@ export type MessagesSentFromEmbed = {
     results: GameOverMessageUIComponent[]
     /** Reserved for a host play-again button — no host renders one yet. The SDK always sends true. */
     showRetry: boolean
+    /**
+     * Repeat play: the label of the round complete dialog's button for another round, in the game's own words ("New
+     * Deal", "New Board"). The host shows the button only when given one, and sends `NEW_REPEATABLE_ROUND` when it's
+     * pressed. Send via `sdk.showCompletionScreen(results, { newRoundLabel })`.
+     */
+    newRoundLabel?: string
   }
   /** Update the timer display string shown in the host UI. Sent automatically by the SDK every 500ms. */
   TIMER_TICK: { display: [string, string] }
@@ -1220,6 +1226,12 @@ export type MessagesReceived = {
    * hears it.
    */
   REPEATABLE_ROUND_LOST: object
+  /**
+   * The player pressed the round complete dialog's button for another round, which the host only shows when the game's
+   * `SHOW_GAME_COMPLETE_SCREEN` named it (`newRoundLabel`). The game deals as its own New Deal would: a pool game asks
+   * for a puzzle, which the host may refuse at the player's daily game limit. `sdk.on("newRound")` hears it.
+   */
+  NEW_REPEATABLE_ROUND: object
   /**
    * The player's seat neighbours at the table, whatever they're playing, each with their latest board and whether it's
    * this game, whenever one of them changes: at most about once a second each, and empty once nobody is beside them.

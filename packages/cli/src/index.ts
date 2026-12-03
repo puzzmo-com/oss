@@ -3,6 +3,8 @@
 import { defineCommand, runMain } from "citty"
 
 import { agentTest } from "./commands/agent-test.js"
+import * as bridge from "./commands/bridge/agent.js"
+import { connect, serve, stopRunningBridge } from "./commands/bridge/connect.js"
 import { type ChangedAgainst, changed } from "./commands/changed.js"
 import { gameCreate } from "./commands/game/create.js"
 import { login } from "./commands/login.js"
@@ -172,10 +174,98 @@ const validateAlias = defineCommand({
   },
 })
 
+const connectCommand = defineCommand({
+  meta: {
+    name: "connect",
+    description: "Pair the coding agent running this with a Workshop page, using the code in the prompt Workshop gave you",
+  },
+  args: {
+    code: { type: "positional", description: "The pairing code from Workshop, starting pzb1.", required: true },
+    agent: { type: "string", description: "Your agent's name, as the page shows it (e.g. Claude Code)" },
+  },
+  run: ({ args }) => connect(args.code, { agent: args.agent }),
+})
+
+const bridgeCommand = defineCommand({
+  meta: { name: "bridge", description: "Work with the Workshop page `puzzmo connect` paired with" },
+  subCommands: {
+    wait: defineCommand({
+      meta: { name: "wait", description: "Wait for the user's next message from the page" },
+      args: { timeout: { type: "string", description: "Seconds to wait before giving up (default 110)" } },
+      run: ({ args }) => bridge.wait({ timeout: args.timeout }),
+    }),
+    say: defineCommand({
+      meta: { name: "say", description: "Show your words in the page's chat (or pipe them in)" },
+      run: ({ args }) => bridge.say(args._.map(String)),
+    }),
+    view: defineCommand({
+      meta: { name: "view", description: "Print what the page is showing" },
+      run: () => bridge.view(),
+    }),
+    pull: defineCommand({
+      meta: { name: "pull", description: "Write the page's editable data to a JSON file" },
+      args: {
+        file: { type: "positional", description: "Where to write it", required: true },
+        game: { type: "string", description: "Only these games' rows: slugs, comma separated (site for site rows)" },
+      },
+      run: ({ args }) => bridge.pull(args.file, { game: args.game }),
+    }),
+    push: defineCommand({
+      meta: { name: "push", description: "Apply an edited file on the page, as one undo step for the user to review and save" },
+      args: { file: { type: "positional", description: "The edited file", required: true } },
+      run: ({ args }) => bridge.push(args.file),
+    }),
+    show: defineCommand({
+      meta: { name: "show", description: "Narrow what the page shows" },
+      args: {
+        search: { type: "string" },
+        game: { type: "string" },
+        family: { type: "string", description: "An achievement family (conceptKey)" },
+        tier: { type: "string" },
+        status: { type: "string" },
+        category: { type: "string" },
+        tag: { type: "string" },
+      },
+      run: ({ args }) =>
+        bridge.show({
+          search: args.search,
+          game: args.game,
+          family: args.family,
+          tier: args.tier,
+          status: args.status,
+          category: args.category,
+          tag: args.tag,
+        }),
+    }),
+    call: defineCommand({
+      meta: { name: "call", description: "Run any op the page offers, with JSON arguments" },
+      args: {
+        op: { type: "positional", required: true },
+        json: { type: "positional", required: false },
+      },
+      run: ({ args }) => bridge.call(args.op, args.json),
+    }),
+    status: defineCommand({
+      meta: { name: "status", description: "Say whether the page is connected" },
+      run: () => bridge.status(),
+    }),
+    stop: defineCommand({
+      meta: { name: "stop", description: "Stop the bridge" },
+      run: async () => console.log((await stopRunningBridge()) ? "Stopped the bridge." : "No bridge was running."),
+    }),
+    serve: defineCommand({
+      meta: { name: "serve", description: "Run the bridge in this process (connect starts it in the background)", hidden: true },
+      run: () => serve(),
+    }),
+  },
+})
+
 const main = defineCommand({
   meta: { name: "puzzmo", description: "Puzzmo CLI" },
   subCommands: {
     login: loginCommand,
+    connect: connectCommand,
+    bridge: bridgeCommand,
     games: gamesCommand,
     puzzles: puzzlesCommand,
     rounds: roundsCommand,

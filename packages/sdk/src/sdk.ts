@@ -301,9 +301,11 @@ export interface PuzzmoSDK<Plugins extends readonly SDKPlugin[] = []> {
   /**
    * Ask the host to show its post-game completion UI. `results` render in the completion
    * sidebar: markdown congratulations, the player's streak stats, and custom stat rows. Call
-   * after `gameCompleted()`, typically once your own victory animation has finished.
+   * after `gameCompleted()`, typically once your own victory animation has finished. In repeat
+   * play, `newRoundLabel` ("New Deal") puts a button for another round in the round complete
+   * dialog, which `on("newRound")` hears.
    */
-  showCompletionScreen: (results: GameOverMessageUIComponent[]) => void
+  showCompletionScreen: (results: GameOverMessageUIComponent[], options?: { newRoundLabel?: string }) => void
 
   /**
    * Record a named mid-game checkpoint. Uploads the current board state and play time, and can
@@ -417,6 +419,7 @@ export type SupportedIncomingMessages = Pick<
   | "PUZZLE_DATA"
   | "ACHIEVEMENTS_UNLOCKED"
   | "REPEATABLE_ROUND_LOST"
+  | "NEW_REPEATABLE_ROUND"
   | "TABLE_NEIGHBORS"
   | "CONFIRM_ANSWER"
 >
@@ -443,6 +446,11 @@ export type SDKEventMap = {
    * Drop the deal and start a new one with `rounds.start({ reason: "new" })`. Not sent once the game has started a round.
    */
   roundLost: void
+  /**
+   * The player pressed the round complete dialog's button for another round, which `showCompletionScreen`'s
+   * `newRoundLabel` put there. Deal as the game's own New Deal does.
+   */
+  newRound: void
   /**
    * The player's seat neighbours, whatever they're playing, with their latest boards, whenever one changes: at most
    * about once a second each, and empty once nobody is beside them. Only a `sameGame` neighbour's board is in this
@@ -804,6 +812,7 @@ export const createPuzzmoSDK = <const Plugins extends readonly SDKPlugin[] = []>
     awaitingResume = false
     emit("roundLost")
   })
+  hostAPI.onMessage("NEW_REPEATABLE_ROUND", () => emit("newRound"))
 
   // Puzzle requests in flight, by nonce, each settled by its PUZZLE_DATA or a timeout
   const puzzleRequests = new Map<string, { resolve: (puzzle: SDKPoolPuzzle) => void; reject: (error: Error) => void }>()
@@ -1010,9 +1019,10 @@ export const createPuzzmoSDK = <const Plugins extends readonly SDKPlugin[] = []>
       }
     },
 
-    showCompletionScreen: (results: GameOverMessageUIComponent[]) => {
+    showCompletionScreen: (results: GameOverMessageUIComponent[], options?: { newRoundLabel?: string }) => {
       // showRetry stays in the message contract for a future host play-again button; no host renders one yet
-      hostAPI.sendMessage("SHOW_GAME_COMPLETE_SCREEN", { results, showRetry: true })
+      const newRoundLabel = options?.newRoundLabel?.trim()
+      hostAPI.sendMessage("SHOW_GAME_COMPLETE_SCREEN", { results, showRetry: true, ...(newRoundLabel ? { newRoundLabel } : {}) })
     },
 
     hitCheckpoint: (checkpointName: string, checkpointConfig: CheckpointConfig, config?: AugmentationConfig) => {

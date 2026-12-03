@@ -52,3 +52,30 @@ describe("sdk.gameCompleted() inputString/boardState alias", () => {
     expect(lastMessage("GAME_COMPLETED").input.boardState).toBe("v1:7")
   })
 })
+
+describe("sdk.showCompletionScreen() in repeat play", () => {
+  beforeEach(() => {
+    sentToHost.length = 0
+  })
+
+  it("names the round complete dialog's button for another round only when the game gives a label", () => {
+    const sdk = bootWithGameplay()
+    sdk.showCompletionScreen([])
+    expect(lastMessage("SHOW_GAME_COMPLETE_SCREEN")).toEqual({ results: [], showRetry: true })
+
+    sdk.showCompletionScreen([], { newRoundLabel: "  " })
+    expect(lastMessage("SHOW_GAME_COMPLETE_SCREEN")).toEqual({ results: [], showRetry: true })
+
+    sdk.showCompletionScreen([], { newRoundLabel: "New Deal" })
+    expect(lastMessage("SHOW_GAME_COMPLETE_SCREEN")).toEqual({ results: [], showRetry: true, newRoundLabel: "New Deal" })
+  })
+
+  it("tells the game when that button is pressed", () => {
+    const sdk = bootWithGameplay()
+    let pressed = 0
+    sdk.on("newRound", () => pressed++)
+
+    sendFromHost("NEW_REPEATABLE_ROUND", {})
+    expect(pressed).toBe(1)
+  })
+})
