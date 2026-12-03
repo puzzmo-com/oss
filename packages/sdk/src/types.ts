@@ -560,6 +560,11 @@ export type TableNeighbor = {
   gameID: string
   /** Whether they're playing this game, so `puzzle` and `input` are in its own format */
   sameGame: boolean
+  /**
+   * Whether they're on the same remix of this game as the player (the game itself counting as one), for a game whose
+   * neighbour achievements only compare like with like. Never true when `sameGame` isn't. Missing from older hosts
+   */
+  sameRemix?: boolean
   puzzle: string
   input: string
   /** Grows with each newer board, so a game can tell a new one from a repeat */
