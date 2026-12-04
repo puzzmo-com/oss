@@ -78,9 +78,21 @@ const maxStepMs = 3_000
 const settleMs = 250
 /** Failed renders in a row a board survives once it has drawn; one that hasn't gives up at once */
 const failuresBeforeGivingUp = 3
+/**
+ * How often every board is drawn again though nothing moved. A canvas the browser stops showing (a tab put away, a
+ * worker's canvas dropped) is otherwise wrong until that player's next move, which may be minutes away
+ */
+const refreshEveryMs = 10_000
 
 const boards = new Set<TableBoard>()
 let frame = 0
+let refreshTimer: ReturnType<typeof setInterval> | undefined
+let watchingVisibility = false
+/**
+ * When the last refresh asked every board to draw, while the page was shown: a board that hasn't drawn since by the next
+ * refresh is stalled. None just after the page comes back into view, so it isn't counted against the boards
+ */
+let askedAt = 0
 
 export class TableBoard {
   private scene: TableBoardScene | null = null
@@ -118,6 +130,15 @@ export class TableBoard {
   onDrawn?: (frame: TableBoardFrame) => void
   /** Called with the canvas's size on the page whenever it changes, for a canvas whose element is on another thread */
   onFit?: (cssWidth: number, cssHeight: number) => void
+  /**
+   * Called once if the board holds a scene but didn't draw when a refresh asked it to, while the page was shown: `size`
+   * when its box has never had a width, `draw` otherwise (a frame loop that isn't running, or a draw that throws)
+   */
+  onStalled?: (reason: "draw" | "size") => void
+  /** When the board showed its first scene, when it last finished drawing one, and whether it has said it's stalled */
+  private firstSceneAt = 0
+  private drawnAt = 0
+  private stalled = false
   private fittedWidth = 0
   private fittedHeight = 0
 
@@ -131,6 +152,7 @@ export class TableBoard {
   ) {
     this.ctx = (canvas as OffscreenCanvas).getContext("2d")!
     boards.add(this)
+    startRefreshing()
   }
 
   /** The newest view of the board; it shows once the step on screen has played out */
@@ -192,6 +214,18 @@ export class TableBoard {
     clearTimeout(this.settleTimer)
     clearTimeout(this.stepTimer)
     boards.delete(this)
+    if (!boards.size) {
+      clearInterval(refreshTimer)
+      refreshTimer = undefined
+      askedAt = 0
+    }
+  }
+
+  /** Says once if the board held a scene when it was asked to draw at `asked`, and hasn't drawn since */
+  checkStalled(asked: number) {
+    if (this.stalled || this.disposed || !this.scene || this.firstSceneAt > asked || this.drawnAt >= asked) return
+    this.stalled = true
+    this.onStalled?.(this.boxWidth ? "draw" : "size")
   }
 
   /** Starts the next render when the queue allows one */
@@ -223,7 +257,9 @@ export class TableBoard {
         board: this.boardID,
         puzzle: next.puzzle,
         input: next.input,
-        previous: this.shown ?? undefined,
+        // Only at the resolution on screen: what it animates from is drawn with the shown scene's sprites, which a
+        // render at another resolution doesn't have, so the bundle would name sprites it never made for it
+        previous: this.shown && ppu === this.spritesPpu ? this.shown : undefined,
         skipped,
         theme: this.theme!,
         fidelity: this.look.fidelity,
@@ -237,6 +273,7 @@ export class TableBoard {
       // The first scene says how wide the board is; if the guess was off, its sprites are made again at the right size
       this.wantedPpu = this.ppuFor(scene.width)
       this.show(scene, this.shown ? performance.now() : -Infinity)
+      this.firstSceneAt ||= performance.now()
       this.shown = next
     } catch (error) {
       if (this.disposed) return
@@ -399,6 +436,7 @@ export class TableBoard {
     ctx.globalCompositeOperation = "source-over"
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     if (drawn) this.onDrawn!({ ctx, scale, scene, nodes: drawn })
+    this.drawnAt = performance.now()
     return this.animating(now)
   }
 
@@ -504,7 +542,14 @@ export type TableBoardEnvironment = { devicePixelRatio: number; hidden: boolean;
 const environment: Partial<TableBoardEnvironment> = {}
 
 /** Says what the page knows of the screen, where boards draw without a document; what's left out is read from the globals */
-export const setTableBoardEnvironment = (next: Partial<TableBoardEnvironment>) => void Object.assign(environment, next)
+export const setTableBoardEnvironment = (next: Partial<TableBoardEnvironment>) => {
+  const wasHidden = environment.hidden
+  Object.assign(environment, next)
+  if (wasHidden && next.hidden === false) {
+    askedAt = 0
+    redrawAll()
+  }
+}
 
 const pixelRatio = () => environment.devicePixelRatio ?? (devicePixelRatio || 1)
 
@@ -516,6 +561,52 @@ let reducedMotion: MediaQueryList | undefined
 
 const wake = () => {
   if (!frame) frame = requestAnimationFrame(loop)
+}
+
+const isHidden = () => environment.hidden ?? (typeof document !== "undefined" && !!document.hidden)
+
+/**
+ * Every board drawn again on a new frame. The frame asked for before is let go: one asked for while the page was hidden
+ * may never come, and while it's pending nothing asks for another
+ */
+const redrawAll = () => {
+  for (const board of boards) board.dirty = true
+  if (frame && typeof cancelAnimationFrame === "function") cancelAnimationFrame(frame)
+  frame = 0
+  wake()
+}
+
+/** Asks every board to draw again, first checking each drew when the last refresh asked; nothing while the page is hidden */
+const refresh = () => {
+  if (isHidden()) {
+    askedAt = 0
+    return
+  }
+  if (askedAt)
+    for (const board of boards) {
+      try {
+        board.checkStalled(askedAt)
+      } catch (error) {
+        // A report that fails is the page's to fix; the refresh carries on for the other boards
+        console.error("A table board's stall report failed:", error)
+      }
+    }
+  askedAt = performance.now()
+  redrawAll()
+}
+
+/** While there are boards: each drawn again now and then, and again as the page comes back into view */
+const startRefreshing = () => {
+  if (!refreshTimer) refreshTimer = setInterval(refresh, refreshEveryMs)
+  // On a page; a worker hears of its page's visibility through setTableBoardEnvironment
+  if (!watchingVisibility && typeof document !== "undefined" && typeof document.addEventListener === "function") {
+    watchingVisibility = true
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) return
+      askedAt = 0
+      redrawAll()
+    })
+  }
 }
 
 const loop = (now: number) => {

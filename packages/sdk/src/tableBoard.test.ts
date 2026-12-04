@@ -10,7 +10,11 @@ beforeEach(() => {
   vi.stubGlobal("requestAnimationFrame", () => 1)
   vi.stubGlobal("devicePixelRatio", 1)
 })
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+  vi.useRealTimers()
+})
 
 const stay = { duration: 300, keyframes: [{ offset: 0 }, { offset: 1 }] }
 
@@ -61,6 +65,13 @@ const setUp = (sceneFor: (input: string) => TableBoardScene = (input) => pile(Nu
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+/** Clears what an earlier test's refreshes left behind: a page coming back into view forgets the last ask */
+const startFresh = () => {
+  setTableBoardEnvironment({ hidden: true })
+  setTableBoardEnvironment({ hidden: false })
+  setTableBoardEnvironment({ hidden: undefined })
+}
 
 describe("TableBoard", () => {
   it("lets a node that left go once its exit has played, rather than playing it again on the next update", async () => {
@@ -150,5 +161,137 @@ describe("TableBoard", () => {
     expect(fits).toEqual([[200, 100]])
     board.dispose()
     setTableBoardEnvironment({ devicePixelRatio: undefined, hidden: undefined, reducedMotion: undefined })
+  })
+
+  it("doesn't animate from the board on screen when the next scene is at another resolution, as its sprites aren't made", async () => {
+    // Half the box wide and short, so the canvas wants two pixels a unit once the first scene says how wide the board is
+    // Shown at once, as on a hidden page, so each move is drawn without waiting for the last one's animation
+    setTableBoardEnvironment({ hidden: true })
+    const { board, updates } = setUp((input) => ({ ...pile(Number(input)), width: 50, height: 10 }))
+    board.update({ puzzle: "p", input: "1" })
+    // A move arrives while the first scene is still being made
+    board.update({ puzzle: "p", input: "2" })
+    await settle()
+    await settle()
+    expect(updates.map((u) => [u.input, u.pixelsPerUnit, u.previous?.input])).toEqual([
+      ["1", 1, undefined],
+      ["2", 2, undefined],
+    ])
+
+    // At the resolution on screen, it animates from it again
+    board.update({ puzzle: "p", input: "3" })
+    await settle()
+    expect(updates[2]).toMatchObject({ input: "3", pixelsPerUnit: 2, previous: { input: "2" } })
+    board.dispose()
+    setTableBoardEnvironment({ hidden: undefined })
+  })
+
+  it("reports a board that didn't draw when a refresh asked it to, once, but not on a page just back in view", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "performance"] })
+    startFresh()
+    const { board } = setUp()
+    const stalls: string[] = []
+    board.onStalled = (reason) => stalls.push(reason)
+    board.update({ puzzle: "p", input: "1" })
+    await vi.advanceTimersByTimeAsync(0)
+
+    // The first refresh only asks; the stubbed frame never comes, so by the next the board hasn't drawn
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(stalls).toEqual([])
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(stalls).toEqual(["draw"])
+    // Said once
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(stalls).toEqual(["draw"])
+    board.dispose()
+
+    // A board that draws when asked is fine, and so is one on a page that was hidden when asked
+    const drawn = setUp()
+    drawn.board.onStalled = (reason) => stalls.push(reason)
+    drawn.board.update({ puzzle: "p", input: "1" })
+    await vi.advanceTimersByTimeAsync(10_000)
+    drawn.board.draw(performance.now())
+    await vi.advanceTimersByTimeAsync(10_000)
+    setTableBoardEnvironment({ hidden: true })
+    await vi.advanceTimersByTimeAsync(10_000)
+    setTableBoardEnvironment({ hidden: false })
+    // Back in view: this refresh only asks
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(stalls).toEqual(["draw"])
+    drawn.board.dispose()
+    setTableBoardEnvironment({ hidden: undefined })
+  })
+
+  it("reports a board whose draw throws, as it never finishes drawing", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "performance"] })
+    startFresh()
+    const { board } = setUp()
+    const stalls: string[] = []
+    board.onStalled = (reason) => stalls.push(reason)
+    board.update({ puzzle: "p", input: "1" })
+    await vi.advanceTimersByTimeAsync(10_000)
+    // The last step of a draw fails, as the frame loop would catch on every frame
+    board.onDrawn = () => {
+      throw new Error("Out of canvas memory")
+    }
+    expect(() => board.draw(performance.now())).toThrow("Out of canvas memory")
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(stalls).toEqual(["draw"])
+    board.dispose()
+  })
+
+  it("reports a board whose box has never had a width as having no room, and carries on past a report that throws", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "performance"] })
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    startFresh()
+    const ctx = new Proxy({}, { get: () => () => {} })
+    const renderer: TableBoardRenderer = {
+      render: async () => pile(1),
+      sprite: () => ({ bitmap: {} as ImageBitmap, width: 10, height: 10, anchor: [5, 5] }),
+    }
+    const stalls: string[] = []
+    const make = (onStalled: (reason: "draw" | "size") => void) => {
+      const canvas = { width: 0, height: 0, style: {}, getContext: () => ctx } as unknown as HTMLCanvasElement
+      const board = new TableBoard(canvas, renderer, "test", () => {})
+      board.onStalled = onStalled
+      board.resize(0, 100)
+      board.setTheme({ type: "light" } as Theme)
+      board.update({ puzzle: "p", input: "1" })
+      return board
+    }
+    const throwing = make(() => {
+      throw new Error("Sentry is down")
+    })
+    const quiet = make((reason) => stalls.push(reason))
+    await vi.advanceTimersByTimeAsync(0)
+    // Drawn at once, but with no width there's nothing to draw into
+    quiet.draw(performance.now())
+
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(stalls).toEqual(["size"])
+    throwing.dispose()
+    quiet.dispose()
+  })
+
+  it("draws every board again on a fresh frame when its page comes back into view", async () => {
+    const asked = vi.fn(() => 7)
+    const cancelled = vi.fn()
+    vi.stubGlobal("requestAnimationFrame", asked)
+    vi.stubGlobal("cancelAnimationFrame", cancelled)
+    const { board } = setUp()
+    board.update({ puzzle: "p", input: "1" })
+    await settle()
+    board.dirty = false
+    const asksBefore = asked.mock.calls.length
+
+    setTableBoardEnvironment({ hidden: true })
+    setTableBoardEnvironment({ hidden: false })
+    // The frame asked for while hidden is let go, and a new one asked for
+    expect(cancelled).toHaveBeenCalled()
+    expect(asked).toHaveBeenLastCalledWith(expect.any(Function))
+    expect(asked.mock.calls.length).toBeGreaterThan(asksBefore)
+    expect(board.dirty).toBe(true)
+    board.dispose()
+    setTableBoardEnvironment({ hidden: undefined })
   })
 })
