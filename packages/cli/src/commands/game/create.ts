@@ -186,6 +186,7 @@ const copyTemplate = (sourceDir: string, targetDir: string, replacements: Record
       if (textExtension.has(ext) || entry.name === ".gitignore") {
         let content = fs.readFileSync(src, "utf-8")
         for (const [key, value] of Object.entries(replacements)) content = content.replaceAll(key, value)
+        if (entry.name === "puzzmo.json") content = dropEmptyTeamName(content)
         fs.writeFileSync(dst, content)
       } else {
         fs.copyFileSync(src, dst)
@@ -408,6 +409,7 @@ export const gameCreate = async (opts: CreateOptions) => {
     __SLUG__: slug,
     __DISPLAY_NAME__: name,
     __TEAM_ID__: team?.teamID ?? "REPLACE_ME",
+    __TEAM_NAME__: team?.teamName ?? "",
     // Prettier rewrites __DISPLAY_NAME__ to bold syntax in markdown, so match that form too.
     "**DISPLAY_NAME**": name,
   }
@@ -550,7 +552,7 @@ const expandHome = (p: string) => (p.startsWith("~") ? path.join(process.env.HOM
 const packageManagerFrom = (value: string | undefined, fallback: PackageManagerName): PackageManagerName =>
   value === "npm" || value === "yarn" || value === "pnpm" ? value : fallback
 
-type TeamChoice = { teamID: string }
+type TeamChoice = { teamID: string; teamName?: string }
 
 /** Resolves the game's team: --teamID if given, else the only saved team, else a prompt across saved teams */
 const pickTeam = async (teamID: string | undefined): Promise<TeamChoice | null> => {
@@ -560,7 +562,7 @@ const pickTeam = async (teamID: string | undefined): Promise<TeamChoice | null> 
     if (entryTeamID && !teams.has(entryTeamID)) teams.set(entryTeamID, entry)
   }
 
-  if (teamID) return { teamID }
+  if (teamID) return { teamID, teamName: teams.get(teamID)?.teamName }
   if (teams.size === 0) {
     p.log.warn(`Not logged in, so puzzmo.json gets a placeholder teamID you'll need to fill in.\n${tokenHelp}`)
     return null
@@ -568,7 +570,7 @@ const pickTeam = async (teamID: string | undefined): Promise<TeamChoice | null> 
   if (teams.size === 1) {
     const [[onlyTeamID, entry]] = teams
     p.log.info(`Creating the game for team ${entry.teamName ?? onlyTeamID}.`)
-    return { teamID: onlyTeamID }
+    return { teamID: onlyTeamID, teamName: entry.teamName }
   }
 
   const selected = await p.select({
@@ -576,5 +578,8 @@ const pickTeam = async (teamID: string | undefined): Promise<TeamChoice | null> 
     options: [...teams].map(([id, entry]) => ({ value: id, label: entry.teamName ?? id, hint: `${id} on ${entry.source}` })),
   })
   if (p.isCancel(selected)) process.exit(0)
-  return { teamID: selected }
+  return { teamID: selected, teamName: teams.get(selected)?.teamName }
 }
+
+/** Removes the template's `teamName` line when the team's name wasn't known, as it's only there for readers */
+const dropEmptyTeamName = (content: string) => content.replace(/,\n\s*"teamName": ""/, "")

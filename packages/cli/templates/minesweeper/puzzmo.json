@@ -3,7 +3,8 @@
   "game": {
     "displayName": "__DISPLAY_NAME__",
     "slug": "__SLUG__",
-    "teamID": "__TEAM_ID__"
+    "teamID": "__TEAM_ID__",
+    "teamName": "__TEAM_NAME__"
   },
   "output": {
     "dir": "dist"

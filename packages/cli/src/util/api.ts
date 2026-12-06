@@ -9,6 +9,7 @@ export type PuzzmoFile = {
     displayName: string
     slug: string
     teamID: string
+    teamName?: string
     oneliner?: string
     description?: string
     highlightColor?: string
