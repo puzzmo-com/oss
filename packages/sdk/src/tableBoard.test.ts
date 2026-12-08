@@ -273,6 +273,78 @@ describe("TableBoard", () => {
     quiet.dispose()
   })
 
+  it("draws a scene that came before its box had a width, once the box has one", async () => {
+    const ctx = new Proxy({}, { get: () => () => {} })
+    const canvas = { width: 0, height: 0, style: {}, getContext: () => ctx } as unknown as HTMLCanvasElement
+    const renderer: TableBoardRenderer = {
+      render: async () => pile(1),
+      sprite: () => ({ bitmap: {} as ImageBitmap, width: 10, height: 10, anchor: [5, 5] }),
+    }
+    const board = new TableBoard(canvas, renderer, "test", () => {})
+    let drawn = 0
+    board.onDrawn = () => drawn++
+    board.setTheme({ type: "light" } as Theme)
+    board.update({ puzzle: "p", input: "1" })
+    await settle()
+    // Laid out with no width yet, as a seat still coming in is
+    board.resize(0, 0)
+    expect(board.draw(1000)).toBe(false)
+
+    board.resize(100, 100)
+    board.draw(2000)
+    expect(drawn).toBe(1)
+    expect([canvas.width, canvas.height]).toEqual([100, 100])
+    board.dispose()
+  })
+
+  it("tries a first render again when it fails, and only gives up on a board that fails three times in a row", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    const ctx = new Proxy({}, { get: () => () => {} })
+    /** A board whose renders fail on the calls `fails` picks, counted from 0 */
+    const make = (fails: (call: number) => boolean) => {
+      let calls = 0
+      const renderer: TableBoardRenderer = {
+        render: async () => {
+          if (fails(calls++)) throw new Error("The pmmg bundle took over 3000 ms to render")
+          return pile(1)
+        },
+        sprite: () => ({ bitmap: {} as ImageBitmap, width: 10, height: 10, anchor: [5, 5] }),
+      }
+      const broken: boolean[] = []
+      const canvas = { width: 0, height: 0, style: {}, getContext: () => ctx } as unknown as HTMLCanvasElement
+      const board = new TableBoard(canvas, renderer, "test", (_error, drew) => broken.push(drew))
+      let drawn = 0
+      board.onDrawn = () => drawn++
+      board.resize(100, 100)
+      board.setTheme({ type: "light" } as Theme)
+      board.update({ puzzle: "p", input: "1" })
+      return { board, broken, renders: () => calls, drawn: () => drawn }
+    }
+
+    // Timed out once while the frame was slow, then drawn
+    const slow = make((call) => call === 0)
+    await vi.waitFor(() => {
+      slow.board.draw(1000)
+      expect(slow.drawn()).toBeGreaterThan(0)
+    })
+    expect(slow.renders()).toBe(2)
+    expect(slow.broken).toEqual([])
+
+    // A success between failures starts the count again
+    const patchy = make((call) => call !== 2 && call !== 5)
+    await vi.waitFor(() => expect(patchy.renders()).toBe(3))
+    patchy.board.update({ puzzle: "p", input: "2" })
+    await vi.waitFor(() => expect(patchy.renders()).toBe(6))
+    expect(patchy.broken).toEqual([])
+
+    const broken = make(() => true)
+    await vi.waitFor(() => expect(broken.broken).toEqual([false]))
+    // Given up: no more tries
+    await settle()
+    expect(broken.renders()).toBe(3)
+    for (const { board } of [slow, patchy, broken]) board.dispose()
+  })
+
   it("draws every board again on a fresh frame when its page comes back into view", async () => {
     const asked = vi.fn(() => 7)
     const cancelled = vi.fn()

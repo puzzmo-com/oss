@@ -76,7 +76,7 @@ type View = { puzzle: string; input: string }
 const maxStepMs = 3_000
 /** How long a board's width has to hold before its sprites are made again at the new size */
 const settleMs = 250
-/** Failed renders in a row a board survives once it has drawn; one that hasn't gives up at once */
+/** Failed renders in a row a board survives, drawn yet or not: a first render can time out while the frame is slow */
 const failuresBeforeGivingUp = 3
 /**
  * How often every board is drawn again though nothing moved. A canvas the browser stops showing (a tab put away, a
@@ -278,7 +278,7 @@ export class TableBoard {
     } catch (error) {
       if (this.disposed) return
       this.failures++
-      if (!this.shown || this.failures >= failuresBeforeGivingUp) {
+      if (this.failures >= failuresBeforeGivingUp) {
         this.freeze()
         return this.onBroken(error, !!this.shown)
       }
@@ -394,8 +394,10 @@ export class TableBoard {
   draw(now: number) {
     this.dirty = false
     const scene = this.scene
-    if (!scene || !this.cssWidth) return false
+    if (!scene) return false
+    // Fitted first: a scene that came before the box had a width has no cssWidth until it is
     if (this.needsFit) this.fit()
+    if (!this.cssWidth) return false
     if (this.pendingHeight && now >= this.until) {
       this.height = this.pendingHeight
       this.pendingHeight = 0

@@ -134,8 +134,8 @@ export const createPmmgRenderer = (table: TableBoardCapability, options: PmmgRen
           if (sprites.has(id)) return madeAgain(id, box)
           const size = boxOf(box)
           canvas ??= new OffscreenCanvas(1, 1)
-          canvas.width = Math.max(1, Math.ceil(size.width * ppu))
-          canvas.height = Math.max(1, Math.ceil(size.height * ppu))
+          canvas.width = pixelsAcross(size.width, ppu)
+          canvas.height = pixelsAcross(size.height, ppu)
           const ctx = canvas.getContext("2d")!
           ctx.setTransform(ppu, 0, 0, ppu, 0, 0)
           paint(ctx)
@@ -284,8 +284,8 @@ const drawSheet = async (batch: SVGSpriteRequest[], shared: string, ppu: number,
   let rowHeight = 0
   let width = 1
   const placed = batch.map((sprite) => {
-    const w = Math.max(1, Math.ceil(sprite.box.width * ppu))
-    const h = Math.max(1, Math.ceil(sprite.box.height * ppu))
+    const w = pixelsAcross(sprite.box.width, ppu)
+    const h = pixelsAcross(sprite.box.height, ppu)
     if (x > 0 && x + w > sheetWidth) {
       x = 0
       y += rowHeight + 1
@@ -317,6 +317,12 @@ const drawSheet = async (batch: SVGSpriteRequest[], shared: string, ppu: number,
     URL.revokeObjectURL(url)
   }
 }
+
+/**
+ * A sprite's whole pixels along one side. The resolution is rounded, which can put a side that fits its pixels exactly a
+ * hair over them, and a pixel more would be squeezed back in, leaving seams between tiles that meet
+ */
+const pixelsAcross = (units: number, ppu: number) => Math.max(1, Math.ceil(units * ppu - 0.01))
 
 /** A sprite's box as the worker reads it: a positive size under 10,000 units, anchored at its centre unless it says */
 const boxOf = (box: unknown): Box => {

@@ -60,6 +60,29 @@ describe("createPmmgRenderer", () => {
     expect(render).toHaveBeenCalledTimes(3)
   })
 
+  it("gives a sprite the pixels it fits exactly, though the resolution was rounded up", async () => {
+    vi.stubGlobal(
+      "OffscreenCanvas",
+      class {
+        width = 0
+        height = 0
+        getContext = () => ({ setTransform: () => {} })
+        transferToImageBitmap = () => ({ width: this.width, height: this.height })
+      },
+    )
+    const renderer = createPmmgRenderer({
+      contract: 1,
+      render(_, sprites) {
+        sprites.draw("tile", { width: 70, height: 140 }, () => {})
+        return { width: 70, height: 140, nodes: [{ key: "tile", sprite: "tile", x: 0, y: 0 }] }
+      },
+    })
+    // 32 / 70 rounds up to 0.457143, which puts a 70 unit tile a hair over 32 pixels
+    await renderer.render(update("", 0.457143))
+    vi.unstubAllGlobals()
+    expect(renderer.sprite("tile", 0.457143)?.bitmap).toEqual({ width: 32, height: 64 })
+  })
+
   it("refuses a scene Puzzmo would, and says which part failed", async () => {
     const renderer = createPmmgRenderer({
       contract: 1,
