@@ -117,6 +117,44 @@ describe("TableBoard", () => {
     board.dispose()
   })
 
+  it("lays a board out again for a new box shape at once, with nothing to animate from", async () => {
+    const now = vi.spyOn(performance, "now")
+    let x = 10
+    const { board, updates } = setUp(() => ({
+      width: 100,
+      height: 100,
+      transition: { duration: 300 },
+      nodes: [{ key: "card", sprite: "card", x, y: 10 }],
+    }))
+    let frame: TableBoardFrame | undefined
+    board.onDrawn = (drawn) => (frame = drawn)
+    board.setLook({ fidelity: "high", aspectRatio: 20 / 19 })
+    now.mockReturnValue(1000)
+    board.update({ puzzle: "p", input: "1" })
+    await settle()
+    expect(updates[0]).toMatchObject({ aspectRatio: 20 / 19 })
+
+    x = 50
+    now.mockReturnValue(2000)
+    board.setLook({ fidelity: "high", aspectRatio: 2 })
+    await settle()
+    expect(updates[1]).toMatchObject({ input: "1", aspectRatio: 2, previous: undefined })
+    // Already in its new place, rather than sliding there
+    board.draw(2001)
+    expect(frame!.nodes[0].matrix[4]).toBe(50)
+
+    // A move after it animates as ever
+    x = 90
+    now.mockReturnValue(3000)
+    board.update({ puzzle: "p", input: "2" })
+    await settle()
+    expect(updates[2]).toMatchObject({ input: "2", previous: { input: "1" } })
+    board.draw(3150)
+    expect(frame!.nodes[0].matrix[4]).toBeGreaterThan(50)
+    expect(frame!.nodes[0].matrix[4]).toBeLessThan(90)
+    board.dispose()
+  })
+
   it("caps brightness however deeply it multiplies, since each extra unit is another draw", async () => {
     // Uncapped, three nested nodes at the most brightness each draws the sprite a thousand times
     const { board, drawImages, drawnAt } = setUp(() => ({

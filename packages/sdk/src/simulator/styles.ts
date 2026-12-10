@@ -1497,6 +1497,12 @@ export const simulatorStyles = `
     box-sizing: border-box;
     background: var(--sim-bg);
   }
+  /* Puzzmo's phone box: the board gets a 20:19 box's width, and anything below 2:1 is cut off */
+  .pmmg-stage.pmmg-box-narrow {
+    height: auto;
+    aspect-ratio: 2 / 1;
+    overflow: hidden;
+  }
   .pmmg-stage canvas {
     display: block;
     cursor: crosshair;

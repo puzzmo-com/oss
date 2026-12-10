@@ -114,6 +114,8 @@ export type PmmgPrefs = {
   fidelity: "high" | "low"
   /** "theme" follows the selected theme's type, as Puzzmo does where the game paints no felt */
   backgroundStyle: "theme" | "dark" | "light"
+  /** The board's box: a seat's beside the game on a wide screen (20:19), or above it on a phone (2:1) */
+  box: "wide" | "narrow"
 }
 
 const defaultPmmgPrefs: PmmgPrefs = {
@@ -127,6 +129,7 @@ const defaultPmmgPrefs: PmmgPrefs = {
   backdrop: "checker",
   fidelity: "high",
   backgroundStyle: "theme",
+  box: "wide",
 }
 
 export function getStoredPmmgPrefs(): PmmgPrefs {
@@ -137,6 +140,7 @@ export function getStoredPmmgPrefs(): PmmgPrefs {
     if (["checker", "theme", "black", "white"].includes(stored.backdrop)) prefs.backdrop = stored.backdrop
     if (["high", "low"].includes(stored.fidelity)) prefs.fidelity = stored.fidelity
     if (["theme", "dark", "light"].includes(stored.backgroundStyle)) prefs.backgroundStyle = stored.backgroundStyle
+    if (["wide", "narrow"].includes(stored.box)) prefs.box = stored.box
     for (const key of ["follow", "bounds", "grid", "boxes", "anchors", "keys"] as const)
       if (typeof stored[key] === "boolean") prefs[key] = stored[key]
   } catch {

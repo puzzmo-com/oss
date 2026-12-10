@@ -71,7 +71,11 @@ export function createPmmgView(loadBundle: () => Promise<unknown>): SimulatorVie
   const look = (): TableBoardLook => ({
     fidelity: prefs.fidelity,
     backgroundStyle: prefs.backgroundStyle === "theme" ? undefined : prefs.backgroundStyle,
+    aspectRatio: boxAspects[prefs.box],
   })
+
+  /** The box the board fits, as puzzmo.com's: narrow, the wide box's shape at the stage's width, cut off by the stage */
+  const fitTo = (width: number, height: number) => board?.resize(width, prefs.box === "narrow" ? width / boxAspects.wide : height)
 
   const currentMove = (): Move | null => {
     if (moves.length) return moves[moves.length - 1]
@@ -135,7 +139,8 @@ export function createPmmgView(loadBundle: () => Promise<unknown>): SimulatorVie
       frame = drawn
       drawPmmgOverlay(drawn, overlay())
     }
-    created.resize(stage.clientWidth, stage.clientHeight)
+    stage.classList.toggle("pmmg-box-narrow", prefs.box === "narrow")
+    fitTo(stage.clientWidth, stage.clientHeight)
     // The look and theme first: a board without a theme queues updates, and two queued would skip the first
     created.setLook(look())
     created.setTheme(ctx.state.selectedTheme)
@@ -365,6 +370,7 @@ export function createPmmgView(loadBundle: () => Promise<unknown>): SimulatorVie
       report.update.previous ? "animating from the board before" : "first draw",
       `${report.update.skipped} skipped`,
       `${report.update.fidelity} fidelity on ${report.update.backgroundStyle}`,
+      `a ${number(report.update.aspectRatio ?? 0)}:1 box`,
       report.scene ? "as Puzzmo keeps it" : "as returned, since Puzzmo refused it",
     ].join(" · ")
     scene.textContent = json(report.scene ?? report.raw)
@@ -444,6 +450,13 @@ export function createPmmgView(loadBundle: () => Promise<unknown>): SimulatorVie
                 <select class="simulator-select" id="sim-pmmg-fidelity">
                   <option value="high">High</option>
                   <option value="low">Low</option>
+                </select>
+              </label>
+              <label class="pmmg-check" title="The box the board is shown in: beside the game on a wide screen, or above it on a phone, where a board taller than 2:1 is cut off">
+                Box
+                <select class="simulator-select" id="sim-pmmg-box">
+                  <option value="wide">Wide (20:19)</option>
+                  <option value="narrow">Phone (2:1)</option>
                 </select>
               </label>
               <label class="pmmg-check" title="Whether what's behind the board is dark or light: Puzzmo uses the game's felt when it has a scheme, and the theme's otherwise">
@@ -542,6 +555,19 @@ export function createPmmgView(loadBundle: () => Promise<unknown>): SimulatorVie
         })
       }
 
+      const box = el<HTMLSelectElement>("box")
+      if (box) {
+        box.value = prefs.box
+        box.addEventListener("change", () => {
+          prefs.box = box.value as PmmgPrefs["box"]
+          persistPmmgPrefs(prefs)
+          const stage = el("stage")
+          stage?.classList.toggle("pmmg-box-narrow", prefs.box === "narrow")
+          board?.setLook(look())
+          if (stage) fitTo(stage.clientWidth, stage.clientHeight)
+        })
+      }
+
       el("replay")?.addEventListener("click", () => start(true))
       el("redraw")?.addEventListener("click", () => start(false))
       el("clear")?.addEventListener("click", () => {
@@ -560,7 +586,7 @@ export function createPmmgView(loadBundle: () => Promise<unknown>): SimulatorVie
       })
 
       const stage = el("stage")
-      if (stage) new ResizeObserver(([entry]) => board?.resize(entry.contentRect.width, entry.contentRect.height)).observe(stage)
+      if (stage) new ResizeObserver(([entry]) => fitTo(entry.contentRect.width, entry.contentRect.height)).observe(stage)
 
       showSubtab()
     },
@@ -641,3 +667,6 @@ const json = (value: unknown) => {
 const escapeHTML = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error))
+
+/** puzzmo.com's board boxes, width over height */
+const boxAspects: Record<"wide" | "narrow", number> = { wide: 20 / 19, narrow: 2 }

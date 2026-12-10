@@ -592,6 +592,13 @@ export type TableBoardUpdate = {
   backgroundStyle: TableBoardBackgroundStyle
   /** Device pixels per board unit: the resolution sprites are made at */
   pixelsPerUnit: number
+  /**
+   * The shape of the box the board is shown in, its width over its height: 20 / 19 beside the game on a wide screen, 2
+   * on a phone, where the board sits above the game. Puzzmo draws the board at the box's full width from the top, and
+   * a scene taller than the box is cut off at the bottom, so a game that ignores this shows its board's top. A change
+   * draws the board again with no `previous`, so it snaps to the new layout. Missing from older hosts
+   */
+  aspectRatio?: number
 }
 
 export type TableBoardFidelity = "high" | "low"

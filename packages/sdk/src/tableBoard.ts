@@ -67,8 +67,11 @@ export type TableBoardDrawnNode = {
   exiting: boolean
 }
 
-/** Where a board is shown, which the bundle can draw it for; the background is the theme's when it's left out */
-export type TableBoardLook = { fidelity: TableBoardFidelity; backgroundStyle?: TableBoardBackgroundStyle }
+/**
+ * Where a board is shown, which the bundle can draw it for; the background is the theme's when it's left out. The
+ * aspect ratio is the box's design shape (width over height), not its measured size, so a resize doesn't draw it again
+ */
+export type TableBoardLook = { fidelity: TableBoardFidelity; backgroundStyle?: TableBoardBackgroundStyle; aspectRatio?: number }
 
 type View = { puzzle: string; input: string }
 
@@ -124,6 +127,9 @@ export class TableBoard {
   private ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
   private theme: Theme | null = null
   private look: TableBoardLook = { fidelity: "high" }
+  /** Counts the look's aspect ratio changes, and the count the shown scene was laid out for: a new layout snaps */
+  private layout = 0
+  private shownLayout = 0
   private layers: OffscreenCanvasRenderingContext2D[] = []
   dirty = false
   /** Called after every frame with where each node was drawn, for the simulator's debug overlay */
@@ -173,7 +179,9 @@ export class TableBoard {
 
   /** How much detail to draw and what's behind the board; a change draws it again, as a theme's does. Set it before the theme. */
   setLook(look: TableBoardLook) {
-    if (look.fidelity === this.look.fidelity && look.backgroundStyle === this.look.backgroundStyle) return
+    const { fidelity, backgroundStyle, aspectRatio } = this.look
+    if (look.fidelity === fidelity && look.backgroundStyle === backgroundStyle && look.aspectRatio === aspectRatio) return
+    if (look.aspectRatio !== aspectRatio && this.shown) this.layout++
     this.look = look
     if (this.shown && !this.waiting) this.waiting = this.shown
     this.pump()
@@ -252,6 +260,9 @@ export class TableBoard {
   private async render(next: View, skipped: number) {
     this.rendering = true
     const ppu = this.wantedPpu || this.ppuFor(this.scene?.width ?? lastWidth.get(this.renderer))
+    const layout = this.layout
+    // Laid out for another box: the new layout replaces the old at once, as nothing in it has anywhere to move from
+    const relaid = layout !== this.shownLayout
     try {
       const scene = await this.renderer.render({
         board: this.boardID,
@@ -259,12 +270,13 @@ export class TableBoard {
         input: next.input,
         // Only at the resolution on screen: what it animates from is drawn with the shown scene's sprites, which a
         // render at another resolution doesn't have, so the bundle would name sprites it never made for it
-        previous: this.shown && ppu === this.spritesPpu ? this.shown : undefined,
+        previous: this.shown && ppu === this.spritesPpu && !relaid ? this.shown : undefined,
         skipped,
         theme: this.theme!,
         fidelity: this.look.fidelity,
         backgroundStyle: this.look.backgroundStyle ?? this.theme!.type,
         pixelsPerUnit: ppu,
+        aspectRatio: this.look.aspectRatio,
       })
       if (this.disposed) return
       this.failures = 0
@@ -272,7 +284,8 @@ export class TableBoard {
       this.spritesPpu = ppu
       // The first scene says how wide the board is; if the guess was off, its sprites are made again at the right size
       this.wantedPpu = this.ppuFor(scene.width)
-      this.show(scene, this.shown ? performance.now() : -Infinity)
+      this.show(scene, this.shown && !relaid ? performance.now() : -Infinity)
+      this.shownLayout = layout
       this.firstSceneAt ||= performance.now()
       this.shown = next
     } catch (error) {
