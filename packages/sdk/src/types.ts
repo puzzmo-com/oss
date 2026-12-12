@@ -569,8 +569,14 @@ export type TableNeighbor = {
   input: string
   /** Grows with each newer board, so a game can tell a new one from a repeat */
   seq: number
-  /** Whether they wear the player's own avatar; only ever true for a signed-in player */
+  /** Whether they wear the player's own avatar; an anonymous player wears one of the free ones, and counts too */
   sameAvatar: boolean
+  /**
+   * The avatar they wear, as its image URL: the same for everyone wearing it, so a game can tell two neighbours in the
+   * same emoji. An anonymous neighbour's is one of the free ones. Missing from older hosts, so two neighbours without
+   * one are unknown, not the same
+   */
+  avatarURL?: string
 }
 
 export type TableBoardUpdate = {
@@ -1245,9 +1251,9 @@ export type MessagesReceived = {
    */
   NEW_REPEATABLE_ROUND: object
   /**
-   * The player's seat neighbours at the table, whatever they're playing, each with their latest board and whether it's
-   * this game, whenever one of them changes: at most about once a second each, and empty once nobody is beside them.
-   * `sdk.on("tableNeighbors")` hears it.
+   * The player's seat neighbours at the table, whatever they're playing, each with their latest board, whether it's
+   * this game and the avatar they wear (`avatarURL`, with `sameAvatar` when it's the player's), whenever one of them
+   * changes: at most about once a second each, and empty once nobody is beside them. `sdk.on("tableNeighbors")` hears it.
    */
   TABLE_NEIGHBORS: { neighbors: TableNeighbor[] }
   /** The host's answer to `REQUEST_CONFIRM`: whether the player confirmed. */
