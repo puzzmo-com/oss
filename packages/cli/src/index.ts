@@ -219,8 +219,10 @@ const bridgeCommand = defineCommand({
       meta: { name: "show", description: "Narrow what the page shows" },
       args: {
         search: { type: "string" },
-        game: { type: "string" },
-        family: { type: "string", description: "An achievement family (conceptKey)" },
+        game: { type: "string", description: "A game's slug, or site for Puzzmo's rows" },
+        genre: { type: "string", description: "Puzzmo's rows for a genre of games, e.g. cards" },
+        concept: { type: "string", description: "A concept (conceptKey) rows in different games share, e.g. win-streak" },
+        family: { type: "string", description: "Renamed --concept" },
         tier: { type: "string" },
         status: { type: "string" },
         category: { type: "string" },
@@ -230,7 +232,8 @@ const bridgeCommand = defineCommand({
         bridge.show({
           search: args.search,
           game: args.game,
-          family: args.family,
+          genre: args.genre,
+          concept: args.concept ?? args.family,
           tier: args.tier,
           status: args.status,
           category: args.category,
