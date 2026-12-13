@@ -116,7 +116,7 @@ The user's access tokens live in `~/.puzzmo/config.json` as `pzt-`-prefixed JWTs
          "timing": "roundEnd",
          "unlockExp": "round.won && round.moves < 100",
          "notes": "About 1 in 20 wins in the team's traced rounds",
-         "tags": ["speed"],
+         "tags": ["speed", "llm"],
          "category": "Speed"
        }
      ]
@@ -127,6 +127,7 @@ The user's access tokens live in `~/.puzzmo/config.json` as `pzt-`-prefixed JWTs
    - `stableID` is the row's key, unique in the game and kept across renames. `name` and `description` are what players read, and `icon` is one emoji.
    - Tiers are basic, fancy, rare and mythic. `status` defaults to draft (not checked), then live, or retired to stop it being earned. `timing: "duringRound"` marks one that can unlock mid-round, and `sortOrder` is its place in the game's list.
    - `notes`, `tags` and `category` are the designers' own and never shown to players: why it exists and the odds you measured, labels for finding it, and its group within the game. Fill them in, as the team reads them in the achievements editor.
+   - Tag every achievement whose name and description you wrote `llm`, including one where you rewrote the team's words. A person reviewing it in the editor takes the tag off once they're happy with it, so filtering by the tag shows what's still to look at. Leave it off rows the team wrote.
    - Rules can read `round.*` (your facts), `game.player.*` and `game.everyone.*` (your counters), and Puzzmo's own names, which `get_achievements_status` lists under `vocabulary`.
    - A rule is written like a JavaScript condition: `&&`, `||`, `!`, comparisons, arithmetic, `a ? b : c`, and strings in single quotes (`time.local.period == 'morning'`). A name nothing provides has no value, so a typo makes a rule that never unlocks.
    - A draft is never awarded, but its rule is still checked against the team's rounds: `explain_round` goes through it check by check, and `evaluate_expression` runs it over every round, which is how to tune a threshold. Set it live once it passes the rounds it should and fails the rest.
