@@ -5,7 +5,9 @@ description: Add achievements to a repeat-play game (log rounds, write the serve
 
 # Add Achievements
 
-Achievements are for repeat-play games, played over and over one puzzle after another. Puzzmo decides every unlock: the game logs what the player did in each round, Puzzmo replays that log through the game's **server bundle** to measure it, and achievement rules read the measurements. Your code is the logging and the server bundle. The achievements themselves (names, tiers, rules) live on Puzzmo so players can't read them out of the game; you draft them as a file and Puzzmo imports it.
+Achievements are for repeat-play games, played over and over one puzzle after another. Puzzmo decides every unlock: the game logs what the player did in each round, Puzzmo replays that log through the game's **server bundle** to measure it, and achievement rules read the measurements. Your code is the logging and the server bundle. The achievements themselves (names, tiers, rules) live on Puzzmo so players can't read them out of the game; you draft them as a file and Puzzmo imports it, or your team enters them in Workshop's achievements editor once Puzzmo turns it on.
+
+Puzzmo switches repeat play on game by game, and the achievements editor team by team. If the user's game isn't set up for repeat play yet, ask them to talk to Puzzmo in the Discord (https://discord.gg/uXHmSbmEEq) before building anything: Puzzmo sets up whether it plays puzzles from a pool or makes its own, and which of its facts mean a win, a difficulty and so on.
 
 ## Finding the token
 
@@ -99,6 +101,7 @@ The user's access tokens live in `~/.puzzmo/config.json` as `pzt-`-prefixed JWTs
 
    ```json
    {
+     "$schema": "https://workshop.puzzmo.com/schema/achievements.json",
      "game": "<game slug>",
      "team": "<team slug>",
      "achievements": [
@@ -108,17 +111,28 @@ The user's access tokens live in `~/.puzzmo/config.json` as `pzt-`-prefixed JWTs
          "description": "Win a deal in under 100 moves",
          "icon": "⚡",
          "tier": "basic",
-         "unlockExp": "round.won && round.moves < 100"
+         "status": "draft",
+         "sortOrder": 1,
+         "timing": "roundEnd",
+         "unlockExp": "round.won && round.moves < 100",
+         "notes": "About 1 in 20 wins in the team's traced rounds",
+         "tags": ["speed"],
+         "category": "Speed"
        }
      ]
    }
    ```
 
+   - The schema at `$schema` describes every field, so an editor reading it checks the file as it's written. `stableID`, `name`, `description`, `icon`, `tier` and `unlockExp` are required; the rest can be left out.
+   - `stableID` is the row's key, unique in the game and kept across renames. `name` and `description` are what players read, and `icon` is one emoji.
+   - Tiers are basic, fancy, rare and mythic. `status` defaults to draft (not checked), then live, or retired to stop it being earned. `timing: "duringRound"` marks one that can unlock mid-round, and `sortOrder` is its place in the game's list.
+   - `notes`, `tags` and `category` are the designers' own and never shown to players: why it exists and the odds you measured, labels for finding it, and its group within the game. Fill them in, as the team reads them in the achievements editor.
    - Rules can read `round.*` (your facts), `game.player.*` and `game.everyone.*` (your counters), and Puzzmo's own names, which `get_achievements_status` lists under `vocabulary`.
-   - Tiers are basic, fancy, rare and mythic. `status` defaults to draft, and `timing: "duringRound"` marks one that can unlock mid-round.
-   - Use `evaluate_expression` against the team's rounds to tune a threshold before settling on it.
-   - `problems` stop the import. `warnings` mean it imports but won't unlock on that build. Leave `siteMapping` and `genres` out unless Puzzmo asks for them. If the game is in one of Puzzmo's genres (`get_achievements_status` lists them), call `get_achievement_genres` and report each fact it lists that the game can measure, following its `guide` and each fact's `howTo`. Leave out the ones it can't: a game with no foundations reports none of theirs.
-   - Give the file to the user to send to Puzzmo, who import it. Nothing here writes achievements.
+   - A rule is written like a JavaScript condition: `&&`, `||`, `!`, comparisons, arithmetic, `a ? b : c`, and strings in single quotes (`time.local.period == 'morning'`). A name nothing provides has no value, so a typo makes a rule that never unlocks.
+   - A draft is never awarded, but its rule is still checked against the team's rounds: `explain_round` goes through it check by check, and `evaluate_expression` runs it over every round, which is how to tune a threshold. Set it live once it passes the rounds it should and fails the rest.
+   - The icon joins the game to Puzzmo's Collection: achievements such as Banana Bunch unlock for a player holding achievements wearing 🍌 in four different games. `get_achievements_status` lists them among Puzzmo's rows, with `emojiInGames` saying how many games each asks for. Wearing one of their emoji on a fitting achievement is how a game joins in, and a game counts once however many of its rows wear it.
+   - `problems` stop the import. `warnings` mean it imports but won't unlock on that build. Leave `siteMapping`, `genres` and `takes` out unless Puzzmo asks for them. If the game is in one of Puzzmo's genres (`get_achievements_status` lists them), call `get_achievement_genres` and report each fact it lists that the game can measure, following its `guide` and each fact's `howTo`. Leave out the ones it can't: a game with no foundations reports none of theirs.
+   - Give the file to the user. If Puzzmo has turned on the achievements editor for their team, they bring it in with the Import button on the editor (their team's Workshop dashboard, then Achievements), review it in the grid and save. Otherwise they send it to Puzzmo in the Discord (https://discord.gg/uXHmSbmEEq), and Puzzmo imports it. Nothing here writes achievements.
 
 10. Once a build with the server bundle is live and the game's achievements are in, mark "Achievements" done with `set_game_features`.
 

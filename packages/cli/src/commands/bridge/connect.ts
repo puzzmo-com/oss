@@ -75,7 +75,7 @@ const instructions = (origin: string, port: number) => {
     ["bridge pull <file> [--game <slug>]", 'Writes the page\'s editable data to a JSON file. Its "about" says how to edit it.'],
     ["bridge push <file>", "Applies your edited file on the page as one undo step. Nothing is saved until the user saves."],
     [
-      "bridge show [--game <slug>] [--genre <name>] [--concept <key>] [--search <text>]",
+      "bridge show [--game <slug>] [--genre <name>] [--tag <tag>] [--search <text>]",
       "Narrows the page to what you want the user to look at.",
     ],
     ["bridge stop", "Ends the session."],
