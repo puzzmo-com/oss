@@ -90,6 +90,7 @@ export type {
   EditorBundleSettings,
   EditorMountConfig,
   EditorMountHandle,
+  EditorPage,
   EditorTheme,
   EditorFetchURLRedirect,
   EditorFetchURLResult,
@@ -97,3 +98,5 @@ export type {
 } from "./editor"
 
 export { EditorImportError } from "./editor"
+export type { EditorMonaco } from "./editorLanguage"
+export type * as EditorLanguage from "./editorLanguage"

@@ -1,5 +1,6 @@
 // For now, we will keep these types in here but not mark them as something which should appear in the public SDK docs
 
+import type { EditorMonaco } from "./editorLanguage"
 import type { Theme } from "./types"
 
 /**
@@ -128,6 +129,16 @@ export interface EditorMountHandle {
   update: (config: { puzzleString?: string; theme?: EditorTheme; width?: number; height?: number }) => void
 }
 
+/** One page of a custom puzzle editor, shown in Workshop as a tab beside its code editor */
+export interface EditorPage {
+  /** Identifies the page, unique within the bundle */
+  id: string
+  /** The page's tab label in Workshop */
+  title: string
+  /** Called each time Workshop shows the page. Switching pages unmounts the previous one first. */
+  mount(element: HTMLElement, config: EditorMountConfig): Promise<EditorMountHandle>
+}
+
 /** Main interface for a Workshop editor bundle */
 export interface EditorBundle<TSettingsComponent = unknown> {
   /** Required validator for puzzle data validation */
@@ -142,9 +153,22 @@ export interface EditorBundle<TSettingsComponent = unknown> {
   settings?: EditorBundleSettings<TSettingsComponent>
   /** Editor-level settings UI, populated from the bundle's declared editor settings */
   editorSettings?: EditorBundleSettings<TSettingsComponent>
-  /** Custom puzzle editor, if provided by the bundle */
+  /** Custom puzzle editor pages, in tab order. The first one opens by default. */
+  editorPages?: EditorPage[]
+  /**
+   * A custom puzzle editor with a single page. Workshop ignores it when `editorPages` is set.
+   *
+   * @deprecated Use `editorPages`. Remove after 2026-12-21.
+   */
   editor?: {
     /** Called when first visiting a puzzle page. */
     mount(element: HTMLElement, config: EditorMountConfig): Promise<EditorMountHandle>
   }
+  /**
+   * Gives Workshop's code editor the game's puzzle language: highlighting, diagnostics as markers, completions, hovers,
+   * quick fixes and the rest. Register the language and its providers on `monaco` as you would on Monaco itself; the
+   * code editor uses the first language registered. The validator's issues show as squiggles until the language sets
+   * markers of its own, which replace them.
+   */
+  registerLanguage?: (monaco: EditorMonaco) => void
 }
