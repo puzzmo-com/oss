@@ -330,3 +330,5 @@ export default defineConfig({
 The source file's name is only the plugin's default: it looks for `src/editorBundle.js`, then `.ts`, in the folder you run the build from. To keep it somewhere else, pass `editorBundlePlugin({ entry: "path/to/file.ts" })`.
 
 The output name is not flexible. Workshop finds the bundle by looking for `editor-bundle.js` at the top of the build you upload, so leave `outputFile` alone. There is nothing else to set up: upload a build containing that file and Workshop loads it.
+
+While `vite` runs, the plugin also serves `/editor-bundle.js` on your dev server, built from source on each request. Workshop with `?dev=true` loads it from your game's **Dev runtime server**, so you can work on the editor without uploading a build.

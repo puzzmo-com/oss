@@ -378,37 +378,73 @@ const buildPmmgBundle = createBundlePlugin(
  */
 export const pmmgBundlePlugin = (options: PmmgBundlePluginOptions = {}): Plugin[] => [
   buildPmmgBundle(options),
-  {
-    name: "pmmg-bundle-dev",
-    apply: "serve",
-    configureServer(server) {
-      // Requests that arrive while a build runs share it
-      let building: Promise<string> | undefined
-      server.middlewares.use((req, res, next) => {
-        if (!/^\/pmmg-bundle\.js(?:\?.*)?$/.test(req.url || "")) return next()
-        const entry = options.entry ?? resolveBundleEntry(server.config.root, "src/pmmgBundle")
-        if (!entry) return next()
-        building ??= buildPmmgBundleSource(path.resolve(server.config.root, entry)).finally(() => (building = undefined))
-        building.then(
-          (code) => {
-            res.setHeader("Content-Type", "text/javascript")
-            res.setHeader("Access-Control-Allow-Origin", "*")
-            res.setHeader("Cache-Control", "no-store")
-            res.end(code)
-          },
-          (error) => {
-            server.config.logger.error(`[pmmg-bundle] build failed: ${error?.message ?? error}`)
-            res.statusCode = 500
-            res.end()
-          },
-        )
-      })
-    },
-  },
+  devBundleRoute("pmmg-bundle", "src/pmmgBundle", options.entry),
 ]
 
 /** The pmmg bundle built as production builds it, as one file's source for the dev route */
-export const buildPmmgBundleSource = async (entry: string): Promise<string> => {
+export const buildPmmgBundleSource = (entry: string): Promise<string> => buildBundleSource(entry, "pmmg-bundle.js")
+
+export type EditorBundlePluginOptions = {
+  /** Entry file for the editor bundle (default: `src/editorBundle.js`) */
+  entry?: string
+  /** Output file name (default: `editor-bundle.js`) */
+  outputFile?: string
+}
+
+const buildEditorBundle = createBundlePlugin("editor-bundle", {
+  entry: "src/editorBundle.js",
+  outputFile: "editor-bundle.js",
+  outDir: "dist",
+})
+
+/**
+ * Vite plugins for the game's editor bundle (see `GameEditorBundle`), which Workshop loads for puzzle validation,
+ * importing and editor pages. After the main build they produce dist/editor-bundle.js. In dev, `/editor-bundle.js` on
+ * the game's dev server is built from source on each request, so Workshop running with `?dev` (or locally) uses the
+ * code being worked on. Like the pmmg bundle, Workshop imports it from an opaque-origin sandbox.
+ */
+export const editorBundlePlugin = (options: EditorBundlePluginOptions = {}): Plugin[] => [
+  buildEditorBundle(options),
+  devBundleRoute("editor-bundle", "src/editorBundle", options.entry),
+]
+
+/**
+ * A dev server route at `/<name>.js` which answers with the bundle built from source, as production builds it.
+ *
+ * The page importing it is an opaque-origin sandbox, so that one response answers any origin. It's a whole build rather
+ * than the dev server's modules, since letting `Origin: null` read those would let any page read the game's source.
+ */
+const devBundleRoute = (name: string, defaultEntry: string, entryOption: string | undefined): Plugin => ({
+  name: `${name}-dev`,
+  apply: "serve",
+  configureServer(server) {
+    const route = new RegExp(`^/${name}\\.js(?:\\?.*)?$`)
+    // Requests that arrive while a build runs share it
+    let building: Promise<string> | undefined
+    server.middlewares.use((req, res, next) => {
+      if (!route.test(req.url || "")) return next()
+      const entry = entryOption ?? resolveBundleEntry(server.config.root, defaultEntry)
+      if (!entry) return next()
+      building ??= buildBundleSource(path.resolve(server.config.root, entry), `${name}.js`).finally(() => (building = undefined))
+      building.then(
+        (code) => {
+          res.setHeader("Content-Type", "text/javascript")
+          res.setHeader("Access-Control-Allow-Origin", "*")
+          res.setHeader("Cache-Control", "no-store")
+          res.end(code)
+        },
+        (error) => {
+          server.config.logger.error(`[${name}] build failed: ${error?.message ?? error}`)
+          res.statusCode = 500
+          res.end()
+        },
+      )
+    })
+  },
+})
+
+/** A bundle built as production builds it, as one file's source for a dev route */
+const buildBundleSource = async (entry: string, fileName: string): Promise<string> => {
   const result = await build({
     configFile: false,
     logLevel: "warn",
@@ -418,7 +454,7 @@ export const buildPmmgBundleSource = async (entry: string): Promise<string> => {
       copyPublicDir: false,
       minify: false,
       sourcemap: "inline",
-      lib: { entry, formats: ["es"], fileName: () => "pmmg-bundle.js" },
+      lib: { entry, formats: ["es"], fileName: () => fileName },
       // One file, as the route serves only the one
       rolldownOptions: { output: { codeSplitting: false } },
     },
@@ -428,20 +464,6 @@ export const buildPmmgBundleSource = async (entry: string): Promise<string> => {
   if (!chunk || chunk.type !== "chunk") throw new Error(`Building ${entry} made no bundle`)
   return chunk.code
 }
-
-export type EditorBundlePluginOptions = {
-  /** Entry file for the editor bundle (default: `src/editorBundle.js`) */
-  entry?: string
-  /** Output file name (default: `editor-bundle.js`) */
-  outputFile?: string
-}
-
-/** Vite plugin that produces dist/editor-bundle.js after the main build for editor-level integrations. */
-export const editorBundlePlugin = createBundlePlugin("editor-bundle", {
-  entry: "src/editorBundle.js",
-  outputFile: "editor-bundle.js",
-  outDir: "dist",
-})
 
 /**
  * Recursively find directories containing puzzmo.json, up to `maxDepth` levels deep.

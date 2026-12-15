@@ -12,6 +12,7 @@ import {
   resolveGameFromReferer,
   generateSimulatorCode,
   pmmgBundlePlugin,
+  editorBundlePlugin,
   appBundlePlugin,
   buildPmmgBundleSource,
 } from "./vite"
@@ -392,7 +393,8 @@ describe("pmmgBundlePlugin in dev", () => {
       plugins: pmmgBundlePlugin(),
       server: { middlewareMode: true, ws: false },
     })
-    http = createHttpServer(server.middlewares).listen(0)
+    // Bound to the address fetched below: on macOS a wildcard bind loses the port to any server on 127.0.0.1
+    http = createHttpServer(server.middlewares).listen(0, "127.0.0.1")
     await new Promise((resolve) => http!.once("listening", resolve))
     const base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`
 
@@ -405,5 +407,43 @@ describe("pmmgBundlePlugin in dev", () => {
 
     const source = await fetch(`${base}/src/board.ts`, { headers: { origin: "null" } })
     expect(source.headers.get("access-control-allow-origin")).toBeNull()
+  })
+})
+
+// -------------------------------------------------------------------
+// editorBundlePlugin
+// -------------------------------------------------------------------
+
+describe("editorBundlePlugin in dev", () => {
+  let server: ViteDevServer | undefined
+  let http: Server | undefined
+  afterEach(async () => {
+    http?.close()
+    await server?.close()
+  })
+
+  it("serves the editor bundle built from source to Workshop's opaque-origin sandbox", async () => {
+    tmpRoot = createTempTree({
+      "src/editorBundle.ts": 'import { rule } from "./rules"\nexport default { validator: { validate: async () => ({ rule }) } }',
+      "src/rules.ts": 'export const rule: string = "no-two-letter-words"',
+    })
+    server = await createServer({
+      configFile: false,
+      root: tmpRoot,
+      logLevel: "silent",
+      plugins: editorBundlePlugin(),
+      server: { middlewareMode: true, ws: false },
+    })
+    // Bound to the address fetched below: on macOS a wildcard bind loses the port to any server on 127.0.0.1
+    http = createHttpServer(server.middlewares).listen(0, "127.0.0.1")
+    await new Promise((resolve) => http!.once("listening", resolve))
+    const base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`
+
+    const bundle = await fetch(`${base}/editor-bundle.js`, { headers: { origin: "null" } })
+    expect(bundle.status).toBe(200)
+    expect(bundle.headers.get("access-control-allow-origin")).toBe("*")
+    const code = await bundle.text()
+    expect(code).toContain("no-two-letter-words")
+    expect(code).not.toMatch(/^import /m)
   })
 })
