@@ -210,6 +210,7 @@ export function createPmmgView(loadBundle: () => Promise<unknown>): SimulatorVie
     const scene = report.scene
     const lines = [
       scene && [
+        report.steps && `last of ${report.steps} steps`,
         `${number(scene.width)}×${number(scene.height)} units`,
         `${scene.nodes.length} nodes`,
         `${scene.effects?.length ?? 0} effects`,

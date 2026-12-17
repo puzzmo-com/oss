@@ -1,12 +1,12 @@
 // The simulator's stand-in for Puzzmo's pmmg sandbox. The game's table capability runs in this page, not in a worker in an
 // opaque-origin frame, but under the sandbox's rules, so what draws here draws at the table: a sprite is made once per
 // resolution and an ID already made is never made again, SVG sprites become bitmaps in sheets with only the fonts the
-// bundle names, the scene is cloned as postMessage would clone it, and Puzzmo's own validateScene checks it.
+// bundle names, the scene is cloned as postMessage would clone it, and Puzzmo's own validateRender checks it.
 // Mirrors runtimes.ts and sandbox.ts in @puzzmo-com/pmmg-bundle-sandbox, so keep them in step.
 
 import { thumbnailFontNames, thumbnailFontURL, type ThumbnailFontName } from "../fonts"
-import { spritesIn, validateScene, type SpriteBitmap, type TableBoardRenderer } from "../tableBoard"
-import type { TableBoardCapability, TableBoardScene, TableBoardSprites, TableBoardUpdate } from "../types"
+import { scenesIn, spritesIn, validateRender, type SpriteBitmap, type TableBoardRenderer } from "../tableBoard"
+import type { TableBoardCapability, TableBoardRender, TableBoardScene, TableBoardSprites, TableBoardUpdate } from "../types"
 
 /** A sprite as the simulator keeps it: the picture Puzzmo would keep, and what made it */
 export type SimulatorSprite = SpriteBitmap & {
@@ -30,7 +30,10 @@ export type PmmgRenderReport = {
   spritesMs: number
   /** What the bundle returned, before Puzzmo's checks */
   raw?: unknown
+  /** The scene it settles on: a sequence's last step */
   scene?: TableBoardScene
+  /** How many scenes a sequence showed in turn; none for a single scene */
+  steps?: number
   /** The IDs this render made */
   made: string[]
   error?: { phase: PmmgRenderPhase; message: string; stack?: string }
@@ -90,7 +93,7 @@ export const createPmmgRenderer = (table: TableBoardCapability, options: PmmgRen
     if (!renderer.warnings.includes(message)) renderer.warnings.push(message)
   }
 
-  const render = async (update: TableBoardUpdate): Promise<TableBoardScene> => {
+  const render = async (update: TableBoardUpdate): Promise<TableBoardRender> => {
     const ppu = update.pixelsPerUnit
     const report: PmmgRenderReport = { render: ++renders, update, renderMs: 0, spritesMs: 0, made: [] }
     renderer.latest = report
@@ -182,11 +185,13 @@ export const createPmmgRenderer = (table: TableBoardCapability, options: PmmgRen
       report.made = drawn.map((sprite) => sprite.id)
 
       phase = "scene"
-      const scene = validateScene(raw)
-      const missing = [...spritesIn(scene)].filter((id) => !atScale.has(id))
+      const rendered = validateRender(raw)
+      const missing = [...spritesIn(rendered)].filter((id) => !atScale.has(id))
       if (missing.length) throw new Error(`The scene names sprites it never made: ${missing.slice(0, 5).join(", ")}`)
-      report.scene = scene
-      return scene
+      const scenes = scenesIn(rendered)
+      report.scene = scenes[scenes.length - 1]
+      if ("steps" in rendered) report.steps = scenes.length
+      return rendered
     } catch (error) {
       // As the host does: the worker's record of what it sent may not match what arrived, so the next render makes all again
       reset = true

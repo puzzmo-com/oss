@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { spritesIn, validateScene } from "./tableBoardScene"
+import { spritesIn, validateRender, validateScene } from "./tableBoardScene"
 
 const card = { key: "card:1", sprite: "face:1", x: 10, y: 20 }
 
@@ -75,7 +75,56 @@ describe("validateScene", () => {
   })
 })
 
+describe("validateRender", () => {
+  const scene = (sprite: string) => ({ width: 1, height: 1, nodes: [{ ...card, sprite }] })
+
+  it("takes a scene, or a sequence of them with each step's timing clamped into range", () => {
+    expect(validateRender(scene("face:1"))).toEqual(scene("face:1"))
+    const sequence = validateRender({
+      steps: [
+        { scene: scene("face:1"), next: -5, extra: 1 },
+        { scene: scene("face:2"), next: 1e9 },
+      ],
+    })
+    expect(sequence).toEqual({
+      steps: [
+        { scene: scene("face:1"), next: 0 },
+        { scene: scene("face:2"), next: 10_000 },
+      ],
+    })
+  })
+
+  it("refuses a sequence with no steps, or too many, and says which step's scene is wrong", () => {
+    expect(() => validateRender({ steps: [] })).toThrow("at least one")
+    expect(() => validateRender({ steps: Array.from({ length: 201 }, () => ({ scene: scene("face:1") })) })).toThrow("at most 200")
+    expect(() => validateRender({ steps: [{ scene: scene("face:1") }, { scene: { ...scene("face:1"), width: -1 } }] })).toThrow(
+      "Step 1: The scene's width",
+    )
+    expect(() => validateRender({ steps: [{ scene: scene("face:1"), next: "soon" }] })).toThrow("Step 0's next must be a finite number")
+  })
+
+  it("caps the nodes a sequence's scenes hold between them, though each is under a scene's cap", () => {
+    const big = { width: 1, height: 1, nodes: Array.from({ length: 5000 }, (_, i) => ({ key: `n${i}`, x: 0, y: 0 })) }
+    expect(() => validateRender({ steps: Array.from({ length: 4 }, () => ({ scene: big })) })).not.toThrow()
+    expect(() => validateRender({ steps: Array.from({ length: 5 }, () => ({ scene: big })) })).toThrow("at most 20000 nodes")
+  })
+
+  it("caps the effects a sequence's scenes hold between them, though each is under a scene's cap", () => {
+    const effect = { key: card.key, duration: 100, iterations: Infinity, keyframes: [{ offset: 0 }] }
+    const busy = { width: 1, height: 1, nodes: [card], effects: Array.from({ length: 5000 }, () => effect) }
+    expect(() => validateRender({ steps: Array.from({ length: 4 }, () => ({ scene: busy })) })).not.toThrow()
+    expect(() => validateRender({ steps: Array.from({ length: 5 }, () => ({ scene: busy })) })).toThrow("at most 20000 effects")
+  })
+})
+
 describe("spritesIn", () => {
+  it("finds the sprites in every step of a sequence", () => {
+    const sequence = validateRender({
+      steps: ["face:1", "face:2"].map((sprite) => ({ scene: { width: 1, height: 1, nodes: [{ ...card, sprite }] } })),
+    })
+    expect([...spritesIn(sequence)].sort()).toEqual(["face:1", "face:2"])
+  })
+
   it("finds sprites in nodes, enter and exit keyframes and effects", () => {
     const scene = validateScene({
       width: 1,

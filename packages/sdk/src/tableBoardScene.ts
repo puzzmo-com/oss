@@ -4,7 +4,10 @@ import type {
   TableBoardEffect,
   TableBoardKeyframe,
   TableBoardNode,
+  TableBoardRender,
   TableBoardScene,
+  TableBoardSequence,
+  TableBoardStep,
   TableBoardTiming,
 } from "./types"
 
@@ -26,7 +29,50 @@ export const sceneLimits = {
   depth: 16,
   /** The brightest a node draws, however its own, its keyframes' and its parents' brightness multiply */
   brightness: 10,
+  /** The most steps in a sequence, and the most nodes and effects in all of its scenes together */
+  steps: 200,
+  sequenceNodes: 20_000,
+  sequenceEffects: 20_000,
 }
+
+/** What a render returned, a scene or a sequence of them, checked as validateScene checks one scene */
+export const validateRender = (input: unknown): TableBoardRender => {
+  if (record(input, "The render").steps === undefined) return validateScene(input)
+  return validateSequence(input)
+}
+
+/** A sequence with only what the host knows how to draw, or throws saying which step is wrong and why */
+export const validateSequence = (input: unknown): TableBoardSequence => {
+  const raw = record(input, "The sequence")
+  const rawSteps = list(raw.steps, "The sequence's steps", sceneLimits.steps)
+  if (!rawSteps.length) throw new Error("The sequence's steps must hold at least one")
+  let nodes = 0
+  let effects = 0
+  const steps = rawSteps.map((rawStep, index) => {
+    const step = record(rawStep, `Step ${index}`)
+    let scene: TableBoardScene
+    try {
+      scene = validateScene(step.scene)
+    } catch (error) {
+      throw new Error(`Step ${index}: ${(error as Error).message}`)
+    }
+    nodes += scene.nodes.length
+    if (nodes > sceneLimits.sequenceNodes)
+      throw new Error(`The sequence's scenes can hold at most ${sceneLimits.sequenceNodes} nodes between them`)
+    // Every step's effects start as it shows, and a looping one plays on, so they're capped across the sequence too
+    effects += scene.effects?.length ?? 0
+    if (effects > sceneLimits.sequenceEffects)
+      throw new Error(`The sequence's scenes can hold at most ${sceneLimits.sequenceEffects} effects between them`)
+    const out: TableBoardStep = { scene }
+    if (step.next !== undefined) out.next = clamp(finite(step.next, `Step ${index}'s next`), 0, sceneLimits.ms)
+    return out
+  })
+  return { steps }
+}
+
+/** A render's scenes in the order they show: a scene alone, or a sequence's steps */
+export const scenesIn = (render: TableBoardRender): TableBoardScene[] =>
+  "steps" in render ? render.steps.map((step) => step.scene) : [render]
 
 /** The scene with only what the host knows how to draw, or throws saying what's wrong with it */
 export const validateScene = (input: unknown): TableBoardScene => {
@@ -68,16 +114,18 @@ export const validateScene = (input: unknown): TableBoardScene => {
   return out
 }
 
-/** Every sprite a scene names, in its nodes and in its keyframes */
-export const spritesIn = (scene: TableBoardScene): Set<string> => {
+/** Every sprite a scene names, or a sequence's scenes do, in its nodes and in its keyframes */
+export const spritesIn = (render: TableBoardRender): Set<string> => {
   const ids = new Set<string>()
   const fromFrames = (animation?: TableBoardAnimation) => animation?.keyframes.forEach((frame) => frame.sprite && ids.add(frame.sprite))
-  for (const node of scene.nodes) {
-    if (node.sprite) ids.add(node.sprite)
-    fromFrames(node.enter)
-    fromFrames(node.exit)
+  for (const scene of scenesIn(render)) {
+    for (const node of scene.nodes) {
+      if (node.sprite) ids.add(node.sprite)
+      fromFrames(node.enter)
+      fromFrames(node.exit)
+    }
+    scene.effects?.forEach(fromFrames)
   }
-  scene.effects?.forEach(fromFrames)
   return ids
 }
 

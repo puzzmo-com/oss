@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { setTableBoardEnvironment, TableBoard, type TableBoardFrame, type TableBoardRenderer } from "./tableBoard"
-import type { TableBoardScene, TableBoardUpdate, Theme } from "./types"
+import type { TableBoardRender, TableBoardScene, TableBoardUpdate, Theme } from "./types"
 
 // Node has no canvas or animation frames, so the board draws on a stub and each test calls draw() at a time it picks
 beforeEach(() => {
@@ -26,7 +26,7 @@ const pile = (top: number): TableBoardScene => ({
   nodes: [{ key: `card:${top}`, sprite: "card", x: 10, y: 10, exit: stay }],
 })
 
-const setUp = (sceneFor: (input: string) => TableBoardScene = (input) => pile(Number(input))) => {
+const setUp = (sceneFor: (input: string) => TableBoardRender = (input) => pile(Number(input))) => {
   const drawImages = { count: 0 }
   const ctx = new Proxy(
     { canvas: null as unknown },
@@ -61,8 +61,24 @@ const setUp = (sceneFor: (input: string) => TableBoardScene = (input) => pile(Nu
       board.draw(now)
       return frame!.nodes.map((node) => (node.exiting ? `${node.key} (exiting)` : node.key))
     },
+    /** Where a node is drawn across at `now` */
+    xAt: (now: number, key = "card") => {
+      board.draw(now)
+      return frame!.nodes.find((node) => node.key === key)!.matrix[4]
+    },
   }
 }
+
+/** A card at `x`, and another at `other`, each moving in a linear 300ms */
+const cardsAt = (x: number, other = 0): TableBoardScene => ({
+  width: 100,
+  height: 100,
+  transition: { duration: 300 },
+  nodes: [
+    { key: "card", sprite: "card", x, y: 10 },
+    { key: "other", sprite: "card", x: other, y: 50 },
+  ],
+})
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
 
@@ -381,6 +397,154 @@ describe("TableBoard", () => {
     await settle()
     expect(broken.renders()).toBe(3)
     for (const { board } of [slow, patchy, broken]) board.dispose()
+  })
+
+  it("plays a sequence's steps in turn, each when the one before says or once its animations end, on time after a late frame", async () => {
+    const now = vi.spyOn(performance, "now")
+    const { board, updates, xAt } = setUp((input) =>
+      input === "1" ? cardsAt(10) : { steps: [{ scene: cardsAt(20), next: 100 }, { scene: cardsAt(50) }, { scene: cardsAt(90) }] },
+    )
+    now.mockReturnValue(1000)
+    board.update({ puzzle: "p", input: "1" })
+    await settle()
+    expect(xAt(1000)).toBe(10)
+
+    now.mockReturnValue(2000)
+    board.update({ puzzle: "p", input: "2" })
+    await settle()
+    expect(updates[1]).toMatchObject({ input: "2", sequences: true })
+    // The first step, a third of its way to 20
+    expect(xAt(2100)).toBeCloseTo(13.33, 1)
+    // The second shows 100ms in, from where the first had the card, and plays its 300ms
+    expect(xAt(2250)).toBeCloseTo(31.67, 1)
+    // No frame when the third was due at 2400, but it shows from then, not from the late frame
+    expect(xAt(2550)).toBeCloseTo(70, 5)
+    expect(xAt(2700)).toBe(90)
+    expect(board.animating(2800)).toBe(false)
+    board.dispose()
+  })
+
+  it("carries on moving a node already on its way to where a scene puts it, rather than starting it over", async () => {
+    const now = vi.spyOn(performance, "now")
+    const { board, xAt } = setUp((input) =>
+      input === "1"
+        ? cardsAt(10)
+        : // The second step moves only the other card, slowly
+          { steps: [{ scene: cardsAt(90), next: 150 }, { scene: { ...cardsAt(90, 50), transition: { duration: 1000 } } }] },
+    )
+    now.mockReturnValue(1000)
+    board.update({ puzzle: "p", input: "1" })
+    await settle()
+    now.mockReturnValue(2000)
+    board.update({ puzzle: "p", input: "2" })
+    await settle()
+    xAt(2000)
+    // Three quarters of its first 300ms: started over at 2150, it would be at 60
+    expect(xAt(2225)).toBeCloseTo(70, 5)
+    expect(xAt(2300)).toBe(90)
+    expect(xAt(2650, "other")).toBeCloseTo(25, 5)
+    board.dispose()
+  })
+
+  it("shows only a sequence's last step under reduced motion, and its end once motion is turned off part way", async () => {
+    const now = vi.spyOn(performance, "now")
+    const sequence = { steps: [{ scene: cardsAt(20) }, { scene: cardsAt(50) }, { scene: cardsAt(90) }] }
+    const { board, drawnAt, xAt } = setUp((input) => (input === "1" ? cardsAt(10) : input === "2" ? sequence : cardsAt(10)))
+    now.mockReturnValue(1000)
+    board.update({ puzzle: "p", input: "1" })
+    await settle()
+
+    setTableBoardEnvironment({ reducedMotion: true })
+    now.mockReturnValue(2000)
+    board.update({ puzzle: "p", input: "2" })
+    await settle()
+    expect(xAt(2000)).toBe(90)
+    expect(board.animating(2000)).toBe(false)
+
+    setTableBoardEnvironment({ reducedMotion: false })
+    now.mockReturnValue(3000)
+    board.update({ puzzle: "p", input: "1" })
+    await settle()
+    now.mockReturnValue(4000)
+    board.update({ puzzle: "p", input: "2" })
+    await settle()
+    expect(xAt(4100)).toBeGreaterThan(10)
+    expect(xAt(4100)).toBeLessThan(20)
+    setTableBoardEnvironment({ reducedMotion: true })
+    expect(xAt(4150)).toBe(90)
+    expect(drawnAt(4150)).toEqual(["card", "other"])
+    expect(board.animating(4150)).toBe(false)
+    board.dispose()
+    setTableBoardEnvironment({ reducedMotion: undefined })
+  })
+
+  it("holds a waiting update until a sequence has played out, and past 10s lets it cut the sequence short", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] })
+    const quick = { steps: [{ scene: cardsAt(20), next: 100 }, { scene: cardsAt(50) }] }
+    const slow = { steps: [{ scene: cardsAt(20), next: 6000 }, { scene: cardsAt(50), next: 6000 }, { scene: cardsAt(90) }] }
+    const { board, updates, xAt } = setUp((input) => (input === "quick" ? quick : input === "slow" ? slow : cardsAt(10)))
+    board.update({ puzzle: "p", input: "1" })
+    await vi.advanceTimersByTimeAsync(0)
+
+    board.update({ puzzle: "p", input: "quick" })
+    await vi.advanceTimersByTimeAsync(0)
+    const quickAt = performance.now()
+    board.update({ puzzle: "p", input: "2" })
+    await vi.advanceTimersByTimeAsync(150)
+    // The second step is shown on the frame that's due for it, then the queue waits for its 300ms
+    xAt(performance.now())
+    await vi.advanceTimersByTimeAsync(200)
+    expect(updates).toHaveLength(2)
+    await vi.advanceTimersByTimeAsync(100)
+    expect(updates).toHaveLength(3)
+    expect(performance.now() - quickAt).toBeGreaterThanOrEqual(400)
+
+    await vi.advanceTimersByTimeAsync(1000)
+    board.update({ puzzle: "p", input: "slow" })
+    await vi.advanceTimersByTimeAsync(0)
+    const slowAt = performance.now()
+    board.update({ puzzle: "p", input: "3" })
+    await vi.advanceTimersByTimeAsync(7000)
+    expect(xAt(performance.now())).toBe(50)
+    await vi.advanceTimersByTimeAsync(2900)
+    expect(updates).toHaveLength(4)
+    await vi.advanceTimersByTimeAsync(200)
+    expect(updates[4]).toMatchObject({ input: "3", previous: { input: "slow" } })
+    // The last step never shows: the card goes back from where it was
+    const x = xAt(slowAt + 10_150)
+    expect(x).toBeGreaterThan(10)
+    expect(x).toBeLessThan(50)
+    expect(xAt(slowAt + 20_000)).toBe(10)
+    board.dispose()
+  })
+
+  it("shows only a sequence's end when the board on screen is drawn again in a new theme or look", async () => {
+    const now = vi.spyOn(performance, "now")
+    // A bundle that plays its finish from the input alone, whatever `previous` says
+    const { board, updates, xAt } = setUp((input) =>
+      input === "1" ? cardsAt(10) : { steps: [{ scene: cardsAt(20), next: 100 }, { scene: cardsAt(50) }, { scene: cardsAt(90) }] },
+    )
+    now.mockReturnValue(1000)
+    board.update({ puzzle: "p", input: "1" })
+    await settle()
+    now.mockReturnValue(2000)
+    board.update({ puzzle: "p", input: "2" })
+    await settle()
+    expect(xAt(3000)).toBe(90)
+
+    now.mockReturnValue(4000)
+    board.setTheme({ type: "dark" } as Theme)
+    await settle()
+    expect(updates[2]).toMatchObject({ input: "2", previous: { input: "2" } })
+    // Replayed, the card would be on its way back to 20
+    expect(xAt(4100)).toBe(90)
+
+    now.mockReturnValue(5000)
+    board.setLook({ fidelity: "low" })
+    await settle()
+    expect(updates).toHaveLength(4)
+    expect(xAt(5100)).toBe(90)
+    board.dispose()
   })
 
   it("draws every board again on a fresh frame when its page comes back into view", async () => {

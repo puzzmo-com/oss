@@ -11,6 +11,9 @@
 // Updates queue: the step on screen plays out, at most one update waits behind it (a newer one
 // replaces it), and the next render goes from what's showing to what's waiting, so the renderer animates across any
 // update that was passed over.
+//
+// A render can be a sequence of scenes rather than one, for a change that's many moves to watch: each step shows when
+// the one before says, animating from what's on screen, and the sequence holds the queue until it has played out.
 
 import { parseEasing } from "./easing"
 import type {
@@ -20,13 +23,15 @@ import type {
   TableBoardFidelity,
   TableBoardKeyframe,
   TableBoardNode,
+  TableBoardRender,
   TableBoardScene,
+  TableBoardStep,
   TableBoardUpdate,
   Theme,
 } from "./types"
 import { sceneLimits } from "./tableBoardScene"
 
-export { sceneLimits, spritesIn, validateScene } from "./tableBoardScene"
+export { sceneLimits, scenesIn, spritesIn, validateRender, validateScene, validateSequence } from "./tableBoardScene"
 
 /** A sprite's picture, at one resolution */
 export type SpriteBitmap = {
@@ -39,8 +44,8 @@ export type SpriteBitmap = {
 
 /** What a board draws from: Puzzmo's sandboxed pmmg bundle at the table, the game's own code in the simulator */
 export type TableBoardRenderer = {
-  /** The board after an update, once every sprite it names is here to draw */
-  render(update: TableBoardUpdate): Promise<TableBoardScene>
+  /** The board after an update, a scene or a sequence of them, once every sprite it names is here to draw */
+  render(update: TableBoardUpdate): Promise<TableBoardRender>
   /** A sprite at a resolution, once a render has made it */
   sprite(id: string, pixelsPerUnit: number): SpriteBitmap | undefined
 }
@@ -77,6 +82,8 @@ type View = { puzzle: string; input: string }
 
 /** The longest a step holds the queue, however long its animations run */
 const maxStepMs = 3_000
+/** The longest a sequence holds the queue: past it, a waiting update cuts its steps short */
+const maxSequenceMs = 10_000
 /** How long a board's width has to hold before its sprites are made again at the new size */
 const settleMs = 250
 /** Failed renders in a row a board survives, drawn yet or not: a first render can time out while the frame is slow */
@@ -106,6 +113,11 @@ export class TableBoard {
   private order: Live[] = []
   /** When everything the last step started has finished, loops aside */
   private until = 0
+  /** The latest a waiting update waits for what's playing: maxStepMs after a step starts, maxSequenceMs after a sequence */
+  private holdsUntil = 0
+  /** A sequence's steps still to show, and when the first of them is due */
+  private steps: TableBoardStep[] = []
+  private nextAt = 0
   private looping = false
   private shown: View | null = null
   private waiting: View | null = null
@@ -124,6 +136,7 @@ export class TableBoard {
   private needsFit = false
   private settleTimer: ReturnType<typeof setTimeout> | undefined
   private stepTimer: ReturnType<typeof setTimeout> | undefined
+  private sequenceTimer: ReturnType<typeof setTimeout> | undefined
   private ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
   private theme: Theme | null = null
   private look: TableBoardLook = { fidelity: "high" }
@@ -213,14 +226,16 @@ export class TableBoard {
   /** Stops for good, showing the last scene as it ends, so a broken renderer reads as a neighbour who's paused */
   freeze() {
     if (this.disposed) return
-    if (this.scene) this.draw(Infinity)
+    // Disposed first, so the draw that plays a sequence out doesn't start another render
     this.dispose()
+    if (this.scene) this.draw(Infinity)
   }
 
   dispose() {
     this.disposed = true
     clearTimeout(this.settleTimer)
     clearTimeout(this.stepTimer)
+    clearTimeout(this.sequenceTimer)
     boards.delete(this)
     if (!boards.size) {
       clearInterval(refreshTimer)
@@ -240,22 +255,24 @@ export class TableBoard {
   private pump() {
     if (this.disposed || this.rendering || !this.theme) return
     const now = performance.now()
-    const stepDone = now >= Math.min(this.until, this.stepStart + maxStepMs) || instant()
+    // A sequence with steps to show isn't done before its cap; once they're shown, it's done as a step is
+    const heldUntil = this.steps.length ? this.holdsUntil : Math.min(this.until, this.holdsUntil)
+    const stepDone = now >= heldUntil || instant()
     if (this.waiting && !stepDone) {
       clearTimeout(this.stepTimer)
-      this.stepTimer = setTimeout(() => this.pump(), Math.min(this.until, this.stepStart + maxStepMs) - now + 1)
+      this.stepTimer = setTimeout(() => this.pump(), heldUntil - now + 1)
       return
     }
-    // The same view again at a new resolution: nothing changes, so nothing animates
-    const next = this.waiting ?? (this.shown && this.wantedPpu && this.wantedPpu !== this.spritesPpu ? this.shown : null)
+    // The same view again at a new resolution: nothing changes, so nothing animates. Once a sequence's steps are shown,
+    // as they're drawn with the sprites made for them
+    const resized = this.shown && !this.steps.length && this.wantedPpu && this.wantedPpu !== this.spritesPpu
+    const next = this.waiting ?? (resized ? this.shown : null)
     if (!next) return
     this.waiting = null
     const skipped = this.skipped
     this.skipped = 0
     void this.render(next, skipped)
   }
-
-  private stepStart = 0
 
   private async render(next: View, skipped: number) {
     this.rendering = true
@@ -264,7 +281,7 @@ export class TableBoard {
     // Laid out for another box: the new layout replaces the old at once, as nothing in it has anywhere to move from
     const relaid = layout !== this.shownLayout
     try {
-      const scene = await this.renderer.render({
+      const rendered = await this.renderer.render({
         board: this.boardID,
         puzzle: next.puzzle,
         input: next.input,
@@ -277,14 +294,19 @@ export class TableBoard {
         backgroundStyle: this.look.backgroundStyle ?? this.theme!.type,
         pixelsPerUnit: ppu,
         aspectRatio: this.look.aspectRatio,
+        sequences: true,
       })
       if (this.disposed) return
       this.failures = 0
-      lastWidth.set(this.renderer, scene.width)
+      const steps = "steps" in rendered ? rendered.steps : [{ scene: rendered }]
+      const width = steps[steps.length - 1].scene.width
+      lastWidth.set(this.renderer, width)
       this.spritesPpu = ppu
       // The first scene says how wide the board is; if the guess was off, its sprites are made again at the right size
-      this.wantedPpu = this.ppuFor(scene.width)
-      this.show(scene, this.shown && !relaid ? performance.now() : -Infinity)
+      this.wantedPpu = this.ppuFor(width)
+      // The view on screen again, for a theme, look or resolution: only its end, so a sequence isn't played twice
+      const again = this.shown && next.puzzle === this.shown.puzzle && next.input === this.shown.input
+      this.play(again ? steps.slice(-1) : steps, this.shown && !relaid ? performance.now() : -Infinity)
       this.shownLayout = layout
       this.firstSceneAt ||= performance.now()
       this.shown = next
@@ -314,11 +336,47 @@ export class TableBoard {
     return pixels ? Math.round((pixels / width) * 1e6) / 1e6 : dpr
   }
 
+  /** Shows a render's steps in turn from `now`, or only its last, settled, where nothing is to move */
+  private play(steps: TableBoardStep[], now: number) {
+    clearTimeout(this.sequenceTimer)
+    const still = now === -Infinity || instant()
+    if (steps.length === 1 || still) {
+      this.steps = []
+      this.show(steps[steps.length - 1].scene, now)
+      this.holdsUntil = (still ? 0 : now) + maxStepMs
+      return
+    }
+    this.steps = steps.slice()
+    this.nextAt = now
+    this.holdsUntil = now + maxSequenceMs
+    this.advance(now)
+  }
+
+  /** Shows each of a sequence's steps that's due by `now`, at the time it was due, so a late frame doesn't slow it */
+  private advance(now: number) {
+    if (!this.steps.length) return
+    clearTimeout(this.sequenceTimer)
+    // Out of sight, or motion turned off, part way through: its end, settled
+    if (instant()) {
+      const last = this.steps[this.steps.length - 1]
+      this.steps = []
+      this.show(last.scene, -Infinity)
+    }
+    while (this.steps.length && this.nextAt <= now) {
+      const at = this.nextAt
+      const step = this.steps.shift()!
+      this.show(step.scene, at)
+      this.nextAt = step.next === undefined ? this.until : at + step.next
+    }
+    // Woken for the next step, as nothing may move until it's due
+    if (this.steps.length) this.sequenceTimer = setTimeout(() => this.redraw(), this.nextAt - now)
+    else this.pump()
+  }
+
   /** Matches the scene to what's on screen by key, and starts what moves; `now` of -Infinity shows it settled */
   private show(scene: TableBoardScene, now: number) {
     const still = now === -Infinity || instant()
     const at = still ? 0 : now
-    this.stepStart = at
     let until = at
     let looping = false
     const previous = this.live
@@ -329,13 +387,16 @@ export class TableBoard {
       const old = previous.get(node.key)
       const target = valuesOf(node)
       if (old && !old.exit) {
-        const timing = still ? null : node.transition === false ? null : (node.transition ?? scene.transition ?? null)
-        const from = baseAt(old, at)
-        old.from = from
-        old.to = target
-        old.start = at + (timing?.delay ?? 0)
-        old.duration = timing?.duration ?? 0
-        old.ease = easing(timing?.easing)
+        // Already on its way to these values, it carries on, so a scene that leaves it be doesn't start it over
+        const carries = !still && at < old.start + old.duration && sameValues(old.to, target)
+        if (!carries) {
+          const timing = still ? null : node.transition === false ? null : (node.transition ?? scene.transition ?? null)
+          old.from = baseAt(old, at)
+          old.to = target
+          old.start = at + (timing?.delay ?? 0)
+          old.duration = timing?.duration ?? 0
+          old.ease = easing(timing?.easing)
+        }
         old.node = node
         old.parent = parent
         until = Math.max(until, old.start + old.duration)
@@ -400,11 +461,14 @@ export class TableBoard {
   }
 
   animating(now: number) {
-    return this.looping || now < this.until || (this.pendingHeight > 0 && now >= this.until)
+    const stepDue = this.steps.length > 0 && now >= this.nextAt
+    return this.looping || now < this.until || stepDue || (this.pendingHeight > 0 && now >= this.until)
   }
 
   /** Draws the board as it is at `now`; true while something still moves */
   draw(now: number) {
+    // The steps due by now first, so this frame shows them
+    this.advance(now)
     this.dirty = false
     const scene = this.scene
     if (!scene) return false
@@ -702,6 +766,16 @@ const mix = (a: Values, b: Values, t: number): Values => ({
 })
 
 const mixRGB = (a: RGB, b: RGB, t: number): RGB => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
+
+const sameValues = (a: Values, b: Values) =>
+  a.x === b.x &&
+  a.y === b.y &&
+  a.rotation === b.rotation &&
+  a.sx === b.sx &&
+  a.sy === b.sy &&
+  a.opacity === b.opacity &&
+  a.brightness === b.brightness &&
+  (a.tint === b.tint || (!!a.tint && !!b.tint && a.tint.every((channel, i) => channel === b.tint![i])))
 
 /** An exiting node's parent as it was, so the node stays put if its parent goes first */
 const frozenParent = (live: Live, now: number) => {

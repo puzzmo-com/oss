@@ -543,9 +543,15 @@ export type TableBoardCapability = {
   contract: 1
   /** Puzzmo fonts the sprites draw text with, by name from `@puzzmo/sdk/fonts`; they're loaded before the first render */
   fonts?: string[]
-  /** The board after one update. Make any sprites it uses with `sprites` before returning. */
-  render(update: TableBoardUpdate, sprites: TableBoardSprites): TableBoardScene
+  /**
+   * The board after one update. Make any sprites it uses with `sprites` before returning. Where the update says
+   * `sequences`, a change can be several scenes Puzzmo shows in turn, like a game finishing itself
+   */
+  render(update: TableBoardUpdate, sprites: TableBoardSprites): TableBoardRender
 }
+
+/** What a table bundle's render returns: one scene, or a sequence of them where the host plays one */
+export type TableBoardRender = TableBoardScene | TableBoardSequence
 
 /**
  * A seat neighbour, whatever they're playing, as `TABLE_NEIGHBORS` hands them over: their board is the `puzzle` and
@@ -605,6 +611,8 @@ export type TableBoardUpdate = {
    * draws the board again with no `previous`, so it snaps to the new layout. Missing from older hosts
    */
   aspectRatio?: number
+  /** Whether render can return a `TableBoardSequence`. Missing from older hosts, which refuse one, so return a scene there */
+  sequences?: boolean
 }
 
 export type TableBoardFidelity = "high" | "low"
@@ -626,6 +634,24 @@ export type TableBoardScene = {
   transition?: TableBoardTiming
   /** One-off animations this change sets off, like a pulse when a tile locks */
   effects?: TableBoardEffect[]
+}
+
+/**
+ * A change shown as scenes one after another, for a move that's many moves to watch. Each step animates from what's on
+ * screen as a new scene would, so a node keeps its key from step to step to move, and one already on its way to where
+ * a step puts it carries on rather than starting again. Under reduced motion, or out of sight, only the last step shows.
+ * A sequence holds the board for up to 10s before a newer update can cut it short. It plays the change from `previous`,
+ * so with no `previous`, or one the same as the input, return a scene: Puzzmo shows only the last step of a sequence
+ * for a board it's drawing again
+ */
+export type TableBoardSequence = {
+  steps: TableBoardStep[]
+}
+
+export type TableBoardStep = {
+  scene: TableBoardScene
+  /** When the next step shows, in ms after this one; by default once this step's animations end, loops aside. Sooner overlaps them */
+  next?: number
 }
 
 /**

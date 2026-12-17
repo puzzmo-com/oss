@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest"
 
 import type { TableBoardCapability, TableBoardSprites, TableBoardUpdate } from "../types"
+import { scenesIn } from "../tableBoardScene"
 import { createPmmgRenderer, type Rasterise } from "./pmmgRenderer"
 
 // No Image here to decode SVG, so each SVG sprite becomes a stand-in bitmap
@@ -37,7 +38,7 @@ describe("createPmmgRenderer", () => {
     const render = vi.spyOn(table, "render")
     const renderer = createPmmgRenderer(table, { rasterise })
 
-    const scene = await renderer.render(update("ab"))
+    const [scene] = scenesIn(await renderer.render(update("ab")))
     expect(scene.nodes.map((node) => node.sprite)).toEqual(["card:a", "card:b"])
     expect(renderer.latest?.made).toEqual(["card:a", "card:b"])
 
