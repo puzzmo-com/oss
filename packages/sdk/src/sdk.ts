@@ -324,8 +324,10 @@ export interface PuzzmoSDK<Plugins extends readonly SDKPlugin[] = []> {
 
   /**
    * Report a finished run of a repeatable (Anytime) mode. Unlike `gameCompleted()` there is no gameplay behind it: the host records the run
-   * against the player's counters for this game and nothing more. One page hosts many runs, so the SDK timer is not concluded; pass
-   * `elapsedTimeSecs` for the run, else the timer's time since the previous run (or since it started, for the first) is used.
+   * against the player's counters for this game and nothing more. One page hosts many runs, so the SDK timer is not concluded. Pass
+   * `elapsedTimeSecs` for the run's time. Without it, a game that logs rounds is timed from its round's start (`rounds.start()`,
+   * or for `rounds.resume()` the time the round had before a reload), and one that doesn't from the previous run's end (or the
+   * timer's start, for the first).
    * `config.deeds` ride along as they do on completion.
    */
   completeRepeatableRun: (play?: { elapsedTimeSecs?: number; puzzleKey?: string }, config?: AugmentationConfig) => void
@@ -1044,11 +1046,14 @@ export const createPuzzmoSDK = <const Plugins extends readonly SDKPlugin[] = []>
     },
 
     completeRepeatableRun: (play?: { elapsedTimeSecs?: number; puzzleKey?: string }, config?: AugmentationConfig) => {
-      // The timer runs on across runs, so a run's default time is measured from where the last one ended
+      // The timer runs on across runs, so a run's default time is measured from its round's start, for a game that logs
+      // rounds (one resumed after a reload starts before it, as the timer restarted), else from where the last run ended
       const timerSecs = internalTimer.timeWithoutPenaltySecs()
-      const sinceLastRun = timerSecs >= lastRunEndedAtSecs ? timerSecs - lastRunEndedAtSecs : timerSecs
+      const from = roundStartedAtSecs ?? lastRunEndedAtSecs
+      // A timer reset since (a retry restarts it) leaves it short of the start, so the run is timed from the reset
+      const sinceStart = timerSecs >= from ? timerSecs - from : timerSecs
       lastRunEndedAtSecs = timerSecs
-      const elapsedTimeSecs = Math.round(play?.elapsedTimeSecs ?? sinceLastRun)
+      const elapsedTimeSecs = Math.round(play?.elapsedTimeSecs ?? sinceStart)
       // The run's own time is the time deed; one the game passed would be a second, conflicting value
       const gameDeeds = ((config?.deeds as Deed[] | undefined) ?? []).filter((deed) => deed.id !== "time")
       const deedValues = [...gameDeeds, { id: "time", value: elapsedTimeSecs }]
