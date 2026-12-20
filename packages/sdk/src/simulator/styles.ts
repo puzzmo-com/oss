@@ -16,11 +16,29 @@ export const simulatorStyles = `
   }
   #simulator {
     position: fixed;
-    bottom: 4px;
-    left: 4px;
     z-index: 999999;
     font: 11px/1.4 "Menlo", "Monaco", "Consolas", monospace;
     user-select: none;
+  }
+  /* --sim-kbd-inset is set by the docked keyboard, which takes the bottom of the page */
+  #simulator[data-corner^="top"] {
+    top: 4px;
+  }
+  #simulator[data-corner^="bottom"] {
+    bottom: calc(4px + var(--sim-kbd-inset, 0px));
+  }
+  #simulator[data-corner$="left"] {
+    left: 4px;
+  }
+  #simulator[data-corner$="right"] {
+    right: 4px;
+  }
+  #simulator.dragging {
+    opacity: 0.85;
+  }
+  #simulator.dragging,
+  #simulator.dragging * {
+    cursor: grabbing !important;
   }
   #simulator-panel {
     background: var(--sim-panel);
@@ -56,6 +74,22 @@ export const simulatorStyles = `
   }
   .header-spacer {
     flex: 1;
+  }
+  #simulator-drag-handle {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 12px;
+    height: 20px;
+    margin: 0 4px 0 -4px;
+    border-radius: 2px;
+    color: var(--sim-text-dim);
+    cursor: grab;
+    touch-action: none;
+  }
+  #simulator-drag-handle:hover {
+    background: var(--sim-border);
+    color: var(--sim-accent);
   }
   #simulator-title {
     color: var(--sim-accent);
@@ -155,9 +189,12 @@ export const simulatorStyles = `
   #simulator-panel.collapsed #simulator-timer {
     margin-left: 8px;
   }
+  /* Up to 512px, else whatever the window has left: 8px of corner gaps plus 34px of header and borders */
   #simulator-body {
     display: flex;
     flex-direction: row;
+    height: min(512px, calc(100dvh - 42px - var(--sim-kbd-inset, 0px)));
+    min-height: 120px;
   }
   #simulator-panel.collapsed #simulator-body {
     display: none;
@@ -169,6 +206,9 @@ export const simulatorStyles = `
     padding: 4px;
     gap: 2px;
     border-right: 2px solid var(--sim-border);
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--sim-border) transparent;
   }
   .simulator-tab {
     padding: 2px 3px;
@@ -183,6 +223,7 @@ export const simulatorStyles = `
     font-weight: bold;
     letter-spacing: 0.5px;
     min-height: 0;
+    flex-shrink: 0;
   }
   .simulator-tab:hover {
     color: var(--sim-text);
@@ -220,9 +261,10 @@ export const simulatorStyles = `
     display: none;
   }
   #simulator-content {
+    box-sizing: border-box;
     padding: 6px;
     background: var(--sim-panel);
-    height: 500px;
+    height: 100%;
     flex: 1;
     overflow-y: auto;
   }

@@ -1,7 +1,8 @@
 import type { BootstrapGame, BootstrapGameData, MessagesReceived, MessagesSentFromEmbed } from "../types"
 import type { SimulatorConfig, SimulatorContext, SimulatorState, SimulatorView, TabName, FixtureImports } from "./types"
 import { simulatorStyles } from "./styles"
-import { createInitialState, persistCollapsed, persistTab } from "./state"
+import { createInitialState, persistCollapsed, persistCorner, persistTab } from "./state"
+import { attachCornerDrag } from "./cornerDrag"
 import { sendToGame, createMessageListener, createMessageLogger } from "./messaging"
 import { parseFixtures } from "./fixtures"
 import { simulatorBuildMarker } from "./marker"
@@ -150,6 +151,7 @@ export function createSimulator(config: SimulatorConfig = {}): SimulatorInstance
     cog: `<svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor"><path d="M9.5 5.8l-.8-.5c0-.2.1-.5.1-.8s0-.5-.1-.8l.8-.5c.1-.1.2-.2.1-.4l-.8-1.4c-.1-.1-.2-.2-.4-.1l-1 .3c-.3-.3-.7-.5-1.1-.6L6.1.2C6.1.1 6 0 5.8 0H4.2c-.2 0-.3.1-.3.2l-.2 1c-.4.1-.7.3-1.1.6l-1-.3c-.2 0-.3 0-.4.1l-.8 1.4c-.1.2 0 .3.1.4l.8.5c0 .2-.1.5-.1.8s0 .5.1.8l-.8.5c-.1.1-.2.2-.1.4l.8 1.4c.1.1.2.2.4.1l1-.3c.3.3.7.5 1.1.6l.2 1c0 .1.1.2.3.2h1.6c.2 0 .3-.1.3-.2l.2-1c.4-.1.7-.3 1.1-.6l1 .3c.2 0 .3 0 .4-.1l.8-1.4c.1-.2 0-.3-.1-.4zM5 6.5c-.8 0-1.5-.7-1.5-1.5S4.2 3.5 5 3.5 6.5 4.2 6.5 5 5.8 6.5 5 6.5z"/></svg>`,
     minimize: `<svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor"><rect x="1" y="4" width="8" height="2"/></svg>`,
     expand: `<svg width="8" height="8" viewBox="0 0 8 8" fill="currentColor"><polygon points="1,1 7,4 1,7"/></svg>`,
+    grip: `<svg width="6" height="12" viewBox="0 0 6 12" fill="currentColor"><circle cx="1.5" cy="2" r="1"/><circle cx="4.5" cy="2" r="1"/><circle cx="1.5" cy="6" r="1"/><circle cx="4.5" cy="6" r="1"/><circle cx="1.5" cy="10" r="1"/><circle cx="4.5" cy="10" r="1"/></svg>`,
   }
 
   // Create the Simulator UI container
@@ -157,10 +159,12 @@ export function createSimulator(config: SimulatorConfig = {}): SimulatorInstance
   container.id = "simulator"
   // Static sentinel for `puzzmo games validate`, which greps dist for a simulator that got shipped.
   container.dataset.puzzmoBuild = simulatorBuildMarker
+  container.dataset.corner = state.corner
   container.innerHTML = `
     <style>${simulatorStyles}</style>
     <div id="simulator-panel" class="${state.isCollapsed ? "collapsed" : ""}">
       <div id="simulator-header">
+        <span id="simulator-drag-handle" title="Drag to move to another corner">${icons.grip}</span>
         <span id="simulator-title">PUZZMO SIMULATOR</span>
         <span class="header-sep">|</span>
         <div id="simulator-timer">--:--</div>
@@ -210,6 +214,7 @@ export function createSimulator(config: SimulatorConfig = {}): SimulatorInstance
   const timerEl = container.querySelector("#simulator-timer") as HTMLElement
   const tabsContainer = container.querySelector("#simulator-tabs") as HTMLElement
   const contentEl = container.querySelector("#simulator-content") as HTMLElement
+  const dragHandle = container.querySelector("#simulator-drag-handle") as HTMLElement
 
   // Helper to get elements within container
   const getElement = <T extends HTMLElement>(selector: string): T | null => {
@@ -449,6 +454,11 @@ export function createSimulator(config: SimulatorConfig = {}): SimulatorInstance
     if (state.isCollapsed && e.target !== toggleBtn) {
       setCollapsed(false)
     }
+  })
+
+  attachCornerDrag(container, dragHandle, (corner) => {
+    state.corner = corner
+    persistCorner(corner)
   })
 
   // Restore tab state on init (always select a tab when not collapsed)

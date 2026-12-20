@@ -84,8 +84,13 @@ export interface HostContextPreset {
   context: HostContext[]
 }
 
+/** The viewport corner the simulator panel sits in, chosen by dragging its handle. */
+export type SimulatorCorner = "top-left" | "top-right" | "bottom-left" | "bottom-right"
+
 export interface SimulatorState {
   isCollapsed: boolean
+  /** Persisted across reloads; the panel grows away from this corner when expanded */
+  corner: SimulatorCorner
   isPaused: boolean
   hasStarted: boolean
   activeTab: TabName

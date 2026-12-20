@@ -69,9 +69,10 @@ export function createDockedKeyboard(options: DockedKeyboardOptions): DockedKeyb
   // in production — so the height reaches the game and its ResizeObserver re-lays out the board.
   const pageStyle = document.createElement("style")
   pageStyle.id = "sim-docked-kbd-page-style"
+  // The simulator panel lifts its bottom corners and shortens its body by this much
   pageStyle.textContent = `
-    html.sim-kbd-docked #simulator {
-      bottom: ${dockedKeyboardHeight + 4}px;
+    html.sim-kbd-docked {
+      --sim-kbd-inset: ${dockedKeyboardHeight}px;
     }
   `
 

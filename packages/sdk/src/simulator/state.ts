@@ -1,9 +1,10 @@
 import type { HostContext, Theme, ThumbnailConfig } from "../types"
 import { themes } from "../themes"
-import type { PreviewKind, SimulatorConfig, SimulatorState, TabName } from "./types"
+import type { PreviewKind, SimulatorConfig, SimulatorCorner, SimulatorState, TabName } from "./types"
 
 const storageKeys = {
   collapsed: "simulator-collapsed",
+  corner: "simulator-corner",
   tab: "simulator-tab",
   theme: "simulator-theme",
   fixtureCategory: "simulator-fixture-category",
@@ -190,6 +191,13 @@ function getStoredCollapsed(configDefault: boolean): boolean {
   return configDefault
 }
 
+const corners: SimulatorCorner[] = ["top-left", "top-right", "bottom-left", "bottom-right"]
+
+function getStoredCorner(): SimulatorCorner {
+  const stored = localStorage.getItem(storageKeys.corner)
+  return corners.find((corner) => corner === stored) ?? "bottom-left"
+}
+
 function getStoredRenderHost(): ThumbnailConfig["renderHost"] {
   const stored = localStorage.getItem(storageKeys.renderHost)
   if (stored && ["game", "app", "opengraph"].includes(stored)) {
@@ -223,6 +231,7 @@ export function createInitialState(config: SimulatorConfig, fixtureCategories: s
     hostContext: storedHostContext ?? config.hostContext ?? [{ type: "app", layout: "desktop", host: null }],
     hostContextIsOverridden: storedHostContext !== null,
     isCollapsed: getStoredCollapsed(config.collapsed ?? true),
+    corner: getStoredCorner(),
     isPaused: false,
     hasStarted: false,
     activeTab: getStoredTab(validTabIds),
@@ -256,6 +265,10 @@ export function clearGameSettings(): void {
 
 export function persistCollapsed(collapsed: boolean): void {
   localStorage.setItem(storageKeys.collapsed, String(collapsed))
+}
+
+export function persistCorner(corner: SimulatorCorner): void {
+  localStorage.setItem(storageKeys.corner, corner)
 }
 
 export function persistTab(tab: TabName): void {
