@@ -18,6 +18,8 @@ Save a CLI auth token. Generate one from studio.puzzmo.com.
 puzzmo login pzt-your-token-here
 ```
 
+Run it once per team to save tokens for several teams. Logging in again for the same team replaces that team's token.
+
 ### `puzzmo games upload <dir>`
 
 Upload a game build directory to Puzzmo. The game slug is read from `puzzmo.json` in the build directory.
@@ -76,7 +78,7 @@ The wizard:
 
 ## Configuration
 
-Config is stored in `~/.puzzmo/config.json`, one entry per server:
+Config is stored in `~/.puzzmo/config.json`, one entry per team on each server:
 
 ```json
 {

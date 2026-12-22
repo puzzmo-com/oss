@@ -18,7 +18,7 @@ import { defaultSource } from "./util/config.js"
 const loginCommand = defineCommand({
   meta: {
     name: "login",
-    description: "Save a CLI auth token. Multiple tokens can be stored, one per --source server.",
+    description: "Save a CLI auth token. Multiple tokens can be stored, one per team on each --source server.",
   },
   args: {
     token: { type: "positional", description: "The pzt- token from workshop.puzzmo.com", required: true },

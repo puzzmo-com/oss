@@ -39,11 +39,12 @@ const writeConfig = (config: Config) => {
   fs.writeFileSync(configPath, JSON.stringify(config, null, 2) + "\n")
 }
 
-/** Saves a token for `source`, replacing any existing entry for that same source */
+/** Saves a token for `source`, replacing only an existing entry for the same team on that source */
 export const addToken = (source: string, token: string, teamName?: string) => {
   const normalized = normalizeSource(source)
+  const teamID = decodeTokenPayload(token)?.teamID
   const { tokens } = readConfig()
-  const remaining = tokens.filter((t) => normalizeSource(t.source) !== normalized)
+  const remaining = tokens.filter((t) => normalizeSource(t.source) !== normalized || decodeTokenPayload(t.token)?.teamID !== teamID)
   remaining.push({ source: normalized, token, ...(teamName ? { teamName } : {}) })
   writeConfig({ tokens: remaining })
 }
