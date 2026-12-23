@@ -97,6 +97,7 @@ export type {
   EditorTheme,
   EditorFetchURLRedirect,
   EditorFetchURLResult,
+  EditorPreviewUpdate,
   RelatedWord,
 } from "./editor"
 

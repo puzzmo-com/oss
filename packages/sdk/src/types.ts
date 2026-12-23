@@ -181,6 +181,11 @@ export type BootstrapGameData = {
    */
   hostDialogs?: { confirm?: boolean }
   /**
+   * Set by a host which shows the game's editor beside it, and passes `EDITOR_INFO` on to that editor. Absent elsewhere,
+   * where `sdk.sendEditorInfo()` sends nothing.
+   */
+  editorInfo?: boolean
+  /**
    * The deal the player left mid-way: the repeat-play round the server has open for them, with its pool key and puzzle
    * (null for a game that makes its own), its log and the resets before it. The round is the only copy of a deal in
    * progress, so the game rebuilds its board from this (`sdk.rounds.inProgress()`). Null when none is open, and absent
@@ -1127,6 +1132,13 @@ export type MessagesSentFromEmbed = {
   }
 
   /**
+   * Whatever the game wants its editor bundle to know, such as what's selected in it. The host passes `info` unchanged
+   * to the editor page beside the game as `editorInfo`, so its shape is the game's own. Sent only where READY_DATA's
+   * `editorInfo` says the host shows an editor. Send via `sdk.sendEditorInfo()`.
+   */
+  EDITOR_INFO: { info: any }
+
+  /**
    * Ask the host to put a yes/no question over its page, where READY_DATA's `hostDialogs.confirm` says it can. The host
    * answers with `CONFIRM_ANSWER` carrying the same nonce. Send via `sdk.confirm()`.
    */
@@ -1284,6 +1296,12 @@ export type MessagesReceived = {
   TABLE_NEIGHBORS: { neighbors: TableNeighbor[] }
   /** The host's answer to `REQUEST_CONFIRM`: whether the player confirmed. */
   CONFIRM_ANSWER: { nonce: string; confirmed: boolean }
+  /**
+   * An update from the game's editor page beside it, which `updatePreview()` sent, to show without starting over. `info`
+   * is unchanged, so its shape is the game's own, and null once that page closes. `puzzleString` is there when the
+   * puzzle changed: the host won't send that change again with `RESET_DATA`. `sdk.on("previewUpdate")` hears it.
+   */
+  PREVIEW_UPDATE: { puzzleString?: string; info: any }
   /** The bootstrap payload containing puzzle data, theme, and existing gameplay state. Received in response to `READY`. */
   READY_DATA: BootstrapGameData
   /** Sent by REPLs and dev tooling to reset the game with a revised puzzle string without a full reload. */

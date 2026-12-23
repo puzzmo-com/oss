@@ -117,16 +117,38 @@ export interface EditorMountConfig {
   getRelatedWords?: (word: string, limit?: number) => Promise<RelatedWord[]>
   /** Pre-configured editor settings values from the queue's editorSettings. */
   settings?: Record<string, unknown>
+  /**
+   * The last thing the game sent with `sdk.sendEditorInfo()` from the preview beside the editor, such as what's selected
+   * in it. Its shape is the game's own. Absent until the game sends some, or where no preview runs beside the editor.
+   */
+  editorInfo?: unknown
+  /**
+   * Tells the game in the preview beside the editor something, which it hears with `sdk.on("previewUpdate")`. Absent where
+   * no preview runs beside the editor.
+   *
+   * The preview starts over with each puzzle from `onChange`. To skip that, send the puzzle here first for the game to
+   * show by itself. Only do so once the game has answered with `sdk.sendEditorInfo()`, as one which doesn't listen would
+   * be left showing the old puzzle. The game gets a null `info` when the page closes.
+   */
+  updatePreview?: (update: EditorPreviewUpdate) => void
+}
+
+/** What an editor page sends to the game in the preview beside it */
+export interface EditorPreviewUpdate {
+  /** The puzzle as it is now, if the game is to show a change to it */
+  puzzleString?: string
+  /** Anything else for the game. Its shape is the game's own */
+  info: unknown
 }
 
 /** Handle returned by an editor bundle's mount() */
 export interface EditorMountHandle {
   unmount: () => void
   /**
-   * Called whenever the puzzle string is updated in the editor from the outside, or when the theme
-   * or dimensions update. Workshop will rely on the validator to reject / accept updates.
+   * Called whenever the puzzle string is updated in the editor from the outside, or when the theme, dimensions or
+   * `editorInfo` update. Workshop will rely on the validator to reject / accept updates.
    */
-  update: (config: { puzzleString?: string; theme?: EditorTheme; width?: number; height?: number }) => void
+  update: (config: { puzzleString?: string; theme?: EditorTheme; width?: number; height?: number; editorInfo?: unknown }) => void
 }
 
 /** One page of a custom puzzle editor, shown in Workshop as a tab beside its code editor */

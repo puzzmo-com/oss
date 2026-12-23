@@ -355,6 +355,16 @@ export interface PuzzmoSDK<Plugins extends readonly SDKPlugin[] = []> {
   confirm: (opts: SDKConfirmOptions) => Promise<boolean>
 
   /**
+   * Tell the game's editor bundle something about the game, such as what's selected, when the host shows that editor
+   * beside it, as Workshop does. The editor page gets `info` unchanged as `editorInfo`, so its shape is up to the game.
+   * Elsewhere it sends nothing. Call after `gameReady()`.
+   *
+   * @example
+   *   sdk.sendEditorInfo({ selected: { row: 2, col: 4 } })
+   */
+  sendEditorInfo: (info: unknown) => void
+
+  /**
    * Ask the host for another puzzle from the game's pool, for a repeatable game whose puzzles come from
    * the host (the first arrives with `gameReady()`). Leave `buckets` out to draw from the whole pool, and
    * set it only when the game wants a particular kind of puzzle, such as difficulties chosen by the player:
@@ -400,6 +410,7 @@ export type SupportedOutgoingMessages = Pick<
   | "APPEND_REPEATABLE_ROUND_LOG"
   | "REQUEST_PUZZLE"
   | "REQUEST_CONFIRM"
+  | "EDITOR_INFO"
   | "HIT_CHECKPOINT"
   | "KEYBOARD_UPDATE_CONFIG"
   | "INITIALIZE_SETTINGS"
@@ -424,6 +435,7 @@ export type SupportedIncomingMessages = Pick<
   | "NEW_REPEATABLE_ROUND"
   | "TABLE_NEIGHBORS"
   | "CONFIRM_ANSWER"
+  | "PREVIEW_UPDATE"
 >
 
 type MessageHandler<T extends keyof SupportedIncomingMessages> = (data: SupportedIncomingMessages[T]) => void
@@ -460,6 +472,12 @@ export type SDKEventMap = {
    * bundle replays it with the player's own moves and Puzzmo decides the unlock.
    */
   tableNeighbors: { neighbors: SDKTableNeighbor[] }
+  /**
+   * The editor page beside the game called its `updatePreview()`, where a host shows one, as Workshop does. Show it
+   * without starting over: `puzzleString` is the puzzle as it is now, when that changed, and `info` is whatever the page
+   * sent, or null once it closes. The other direction is `sendEditorInfo()`.
+   */
+  previewUpdate: { puzzleString?: string; info: unknown }
 }
 
 export type SDKEventType = keyof SDKEventMap
@@ -808,6 +826,7 @@ export const createPuzzmoSDK = <const Plugins extends readonly SDKPlugin[] = []>
   hostAPI.onMessage("KEYBOARD_CURSOR_END", () => emit("keyboardCursorEnd"))
   hostAPI.onMessage("ACHIEVEMENTS_UNLOCKED", (data) => emit("achievementsUnlocked", data))
   hostAPI.onMessage("TABLE_NEIGHBORS", (data) => emit("tableNeighbors", data))
+  hostAPI.onMessage("PREVIEW_UPDATE", (data) => emit("previewUpdate", data))
   hostAPI.onMessage("REPEATABLE_ROUND_LOST", () => {
     // The game may have started a new deal while the host was asking, and that one has a round of its own
     if (!awaitingResume) return
@@ -1125,6 +1144,10 @@ export const createPuzzmoSDK = <const Plugins extends readonly SDKPlugin[] = []>
       }),
 
     canConfirm: () => readyData?.hostDialogs?.confirm === true,
+
+    sendEditorInfo: (info) => {
+      if (readyData?.editorInfo === true) hostAPI.sendMessage("EDITOR_INFO", { info })
+    },
 
     confirm: (opts: SDKConfirmOptions) =>
       new Promise<boolean>((resolve) => {
