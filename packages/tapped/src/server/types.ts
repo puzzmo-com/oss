@@ -2,8 +2,6 @@ import { type FastifyReply, type FastifyRequest } from "fastify"
 import { OperationType, RecordSource } from "relay-runtime"
 import RelayModernEnvironment from "relay-runtime/lib/store/RelayModernEnvironment"
 
-import { styleSheet } from "@stylexjs/stylex/lib/StyleXSheet"
-
 import { PreloadedData } from "../relay/types.js"
 import { MiddlewareFn, Placeholder, RouteMatch, WouterRoute } from "../routing/types.js"
 
@@ -41,7 +39,6 @@ export interface WouterContext<TAppConfig = Record<string, unknown>> {
   routeMatch: RouteMatch | null
   loaderData: PreloadedData<OperationType> | null
   pathname: string
-  styleXSheet: typeof styleSheet
   appConfig?: TAppConfig
   /**
    * Set when the server should skip SSR and serve the client shell: an explicit `render: "spa"` route, a
@@ -70,6 +67,7 @@ export interface ServerConfig {
   port: number
   base: string
   isProduction: boolean
+  /** Tapped ignores this. It is here for an app's own server code, like puzzmo.com's site rules */
   isDev: boolean
   abortDelay?: number
   graphQLURL: string

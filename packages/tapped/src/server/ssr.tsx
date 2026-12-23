@@ -3,8 +3,6 @@ import React, { Suspense } from "react"
 import { type RenderToPipeableStreamOptions, renderToPipeableStream } from "react-dom/server"
 import { RecordSource } from "relay-runtime"
 
-import { styleSheet } from "@stylexjs/stylex/lib/StyleXSheet"
-
 import { attachHeadHTML, attachRoutePath } from "../errors.js"
 import { debugLog } from "../index.js"
 import { createEnvironment } from "../relay/environment.js"
@@ -92,7 +90,6 @@ export const createWouterSSRContext = async <TAppConfig = Record<string, unknown
     recordSource,
     routeMatch,
     pathname,
-    styleXSheet: styleSheet,
     appConfig,
     timings,
   }
@@ -187,9 +184,7 @@ type RenderWouterOptions<TAppConfig = Record<string, unknown>> = {
 /** Renders a Wouter application to a pipeable stream for server-side rendering */
 export const renderWouterReactApp = <TAppConfig = Record<string, unknown>,>(renderOptions: RenderWouterOptions<TAppConfig>) => {
   const { context, App, appProps = {}, fallback = <div>Loading...</div>, options } = renderOptions
-  const { environment, recordSource, helmetContext, pathname, loaderData, styleXSheet, appConfig } = context
-
-  styleXSheet.inject()
+  const { environment, recordSource, helmetContext, pathname, loaderData, appConfig } = context
 
   return renderToPipeableStream(
     <React.StrictMode>

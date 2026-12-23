@@ -145,7 +145,7 @@ export const registerSSRHandler = (options: RegisterSSRHandlerOptions) => {
     templatePath = "./index.html",
     onRequestComplete,
   } = options
-  const { isProduction, base, graphQLURL, abortDelay = 10000, isDev } = config
+  const { isProduction, base, graphQLURL, abortDelay = 10000 } = config
 
   // routePath is kept with the page so a hit is reported against the route that rendered it
   const ssrCache = new Map<string, { html: string; expires: number; routePath?: string }>()
@@ -325,14 +325,6 @@ export const registerSSRHandler = (options: RegisterSSRHandlerOptions) => {
           writeOut(helmet.script.toString())
         }
 
-        const { styleXSheet } = context
-        const css = styleXSheet.getCSS()
-        if (css && isDev) {
-          writeOut(`<style data-stylex="true">${css}</style>`)
-        } else {
-          writeOut(`<!-- No StyleX CSS to inject in non-dev env -->`)
-        }
-
         writeOut(bodyStart)
 
         debugLog("About to serialize record source and loader data...")
@@ -360,14 +352,6 @@ export const registerSSRHandler = (options: RegisterSSRHandlerOptions) => {
             writeOut(`<script>window.__LOADER_DATA = ${safeJsonStringify(serializableLoaderData)}</script>`)
 
             writeOut(`<script>window.__APP_CONFIG = ${safeJsonStringify(context.appConfig || {})}</script>`)
-
-            // Dev-only: re-emit the full StyleX sheet. Lazy route/mdx modules register their rules
-            // after the shell's <style data-stylex> block has flushed, and a cold dev server's
-            // aggregated stylex.css misses them too, leaving late rules absent until an HMR update.
-            if (isDev) {
-              const lateCSS = context.styleXSheet.getCSS()
-              if (lateCSS) writeOut(`<style data-stylex="late">${lateCSS}</style>`)
-            }
 
             captured?.push(Buffer.from(htmlEnd))
             response.end(htmlEnd)

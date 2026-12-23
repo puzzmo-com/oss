@@ -19,7 +19,6 @@
     "@fastify/compress": "^6.4.0",
     "@fastify/middie": "^8.3.0",
     "@fastify/static": "7",
-    "@stylexjs/stylex": "^0.10.1",
     "fastify": "4.27.0",
     "react": "catalog:",
     "react-dom": "catalog:",
