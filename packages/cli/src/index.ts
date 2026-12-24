@@ -10,6 +10,7 @@ import { gameCreate } from "./commands/game/create.js"
 import { login } from "./commands/login.js"
 import { migrate } from "./commands/migrate.js"
 import { puzzlesUpload } from "./commands/puzzles.js"
+import { repeatPlayUpload } from "./commands/repeatPlay.js"
 import { roundsPull } from "./commands/rounds.js"
 import { upload } from "./commands/upload.js"
 import { validate } from "./commands/validate.js"
@@ -96,6 +97,27 @@ const puzzlesUploadCommand = defineCommand({
 const puzzlesCommand = defineCommand({
   meta: { name: "puzzles", description: "Manage the puzzles scheduled for your games" },
   subCommands: { upload: puzzlesUploadCommand },
+})
+
+const repeatPlayUploadCommand = defineCommand({
+  meta: { name: "upload", description: "Add a folder of puzzles to a version of a game's repeat play pool" },
+  args: {
+    dir: { type: "positional", description: "A folder holding one folder per bucket, with puzzles named 1.txt, 2.txt...", required: true },
+    game: { type: "string", description: "The game slug to upload puzzles for", required: true },
+    "pool-version": { type: "string", description: "The pool version to add them to, e.g. v1", required: true },
+    "dry-run": { type: "boolean", description: "Check the folder without uploading it" },
+  },
+  run: ({ args }) =>
+    repeatPlayUpload(args.dir, {
+      game: args.game,
+      poolVersion: args["pool-version"],
+      dryRun: args["dry-run"],
+    }),
+})
+
+const repeatPlayCommand = defineCommand({
+  meta: { name: "repeat-play", description: "Manage the puzzles your repeat-play games deal from" },
+  subCommands: { upload: repeatPlayUploadCommand },
 })
 
 const roundsPullCommand = defineCommand({
@@ -268,6 +290,7 @@ const main = defineCommand({
     bridge: bridgeCommand,
     games: gamesCommand,
     puzzles: puzzlesCommand,
+    "repeat-play": repeatPlayCommand,
     rounds: roundsCommand,
     migrate: migrateCommand,
     game: gameCommand,

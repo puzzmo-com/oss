@@ -51,6 +51,17 @@ puzzmo puzzles upload puzzles/october --game my-game --dry-run
 
 Every file is validated before any are uploaded; `--dry-run` stops after validation. Files are sent in batches of at most 100 files and ~900KB.
 
+### `puzzmo repeat-play upload <dir> --game <slug> --pool-version <version>`
+
+Add a folder of puzzles to a version of a game's repeat play pool. `dir` holds a folder per bucket, with puzzles numbered from 1 and no gaps, such as `easy/1.txt`.
+
+```bash
+puzzmo repeat-play upload puzzles/v1 --game my-game --pool-version v1 --dry-run
+puzzmo repeat-play upload puzzles/v1 --game my-game --pool-version v1
+```
+
+`--dry-run` checks the folder without uploading it. Puzzles never change once stored, so running the command again only adds what's missing, whether that's the rest of an upload that stopped or new puzzles at the end of a bucket.
+
 ### `puzzmo game create [token]`
 
 Interactive wizard to create a new Puzzmo game project.

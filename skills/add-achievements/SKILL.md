@@ -7,7 +7,7 @@ description: Add achievements to a repeat-play game (log rounds, write the serve
 
 Achievements are for repeat-play games, played over and over one puzzle after another. Puzzmo decides every unlock: the game logs what the player did in each round, Puzzmo replays that log through the game's **server bundle** to measure it, and achievement rules read the measurements. Your code is the logging and the server bundle. The achievements themselves (names, tiers, rules) live on Puzzmo so players can't read them out of the game; you draft them as a file and propose it for review in Workshop's achievements editor, where someone merges it, or your team enters them in the editor once Puzzmo turns it on.
 
-Puzzmo switches repeat play on game by game, and the achievements editor team by team. If the user's game isn't set up for repeat play yet, ask them to talk to Puzzmo in the Discord (https://discord.gg/uXHmSbmEEq) before building anything: Puzzmo sets up whether it plays puzzles from a pool or makes its own, and which of its facts mean a win, a difficulty and so on.
+Puzzmo turns repeat play and the achievements editor on team by team. If the user's game isn't set up for repeat play yet, run the `setup-repeat-play` prompt first; if their team can't use it, ask them to talk to Puzzmo in the Discord (https://discord.gg/uXHmSbmEEq) before building anything. Puzzmo also sets which of the game's facts mean a win, a difficulty and so on, so they'll need to ask for that either way.
 
 ## Finding the token
 

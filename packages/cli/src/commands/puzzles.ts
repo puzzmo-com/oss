@@ -2,6 +2,7 @@ import fs from "node:fs"
 import path from "node:path"
 
 import { addPuzzlesToPool, type PuzzleFile, validatePoolPuzzles } from "../queries/puzzlePool.js"
+import { maxBatchBytes, payloadBytes, toBatches } from "../util/batches.js"
 import { sourceToURL, tokenHelp } from "../util/config.js"
 import { findTokenForGame } from "../util/tokenForGame.js"
 
@@ -13,8 +14,6 @@ type PuzzlesUploadOptions = {
 
 // Matches the API's per-call cap
 const maxBatchCount = 100
-// The API's /graphql route takes 1MiB bodies, leave room for the query and JSON escaping
-const maxBatchBytes = 900_000
 
 /** CLI command: puzzmo puzzles upload <path> --game <slug> — adds puzzle files to the end of a game's puzzle pool */
 export const puzzlesUpload = async (target: string, options: PuzzlesUploadOptions) => {
@@ -38,7 +37,7 @@ export const puzzlesUpload = async (target: string, options: PuzzlesUploadOption
     console.error(`\n${oversized.length} of ${files.length} puzzle files are too large, nothing was uploaded.`)
     process.exit(1)
   }
-  const batches = toBatches(files)
+  const batches = toBatches(files, maxBatchCount)
 
   // Validate everything up front so a bad file doesn't leave half a batch in the pool
   const invalid: { filename: string; errors: readonly string[] }[] = []
@@ -89,24 +88,3 @@ const readPuzzleFiles = (target: string): PuzzleFile[] => {
     .sort((a, b) => path.basename(a).localeCompare(path.basename(b)))
     .map((p) => ({ filename: path.basename(p), content: fs.readFileSync(p, "utf-8") }))
 }
-
-/** Splits files into batches which stay under both the API's per-call count and its request size limit */
-const toBatches = (files: PuzzleFile[]): PuzzleFile[][] => {
-  const batches: PuzzleFile[][] = []
-  let current: PuzzleFile[] = []
-  let currentBytes = 0
-  for (const file of files) {
-    const bytes = payloadBytes(file)
-    if (current.length && (current.length >= maxBatchCount || currentBytes + bytes > maxBatchBytes)) {
-      batches.push(current)
-      current = []
-      currentBytes = 0
-    }
-    current.push(file)
-    currentBytes += bytes
-  }
-  if (current.length) batches.push(current)
-  return batches
-}
-
-const payloadBytes = (file: PuzzleFile) => Buffer.byteLength(JSON.stringify(file), "utf-8")
