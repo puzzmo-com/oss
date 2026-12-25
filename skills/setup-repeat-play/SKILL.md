@@ -41,7 +41,7 @@ The user's access tokens live in `~/.puzzmo/config.json` as `pzt-`-prefixed JWTs
    - If it stops partway, run the same command again. Puzzles already stored are left alone.
    - Check the counts it ends with against what you meant to upload, then call `use_repeat_play_pool_version`.
 
-6. Ask the user to play it at `playURL`, signed in to puzzmo.com as a member of the team. If `notPublicBecause` says the game itself is in Development or isn't out yet, they need to be one of its beta testers as well: they can make an invite in Workshop (team Settings → Beta invites) and accept it themselves. Without that the page says "No game found".
+6. Ask the user to play it at `playURL`, signed in to puzzmo.com as a member of the team. Signed out, or in an account that isn't on the team, the page says "No game found" until it's public. To let someone outside the team try it first, make them an invite in Workshop (team Settings → Beta invites).
 
 7. When they're happy and give you a date, pass it to `set_repeat_play` as `publicAt`. Everyone can play from then on, so never pick the date yourself. `notPublicBecause` lists anything still in the way.
 
