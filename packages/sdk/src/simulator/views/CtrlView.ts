@@ -2,6 +2,14 @@ import type { SimulatorContext, SimulatorView } from "../types"
 import { renderFixtureSelector, updatePuzzleOptions, getFixturePuzzle } from "../fixtures"
 import { persistFixtureCategory, persistFixturePuzzle, clearFixturePuzzle, clearSimulatorOverrides } from "../state"
 
+/** Reloads on a newly picked puzzle, dropping a `?puzzle=` from the URL, which would otherwise pick its own again */
+const reloadOnPick = () => {
+  const url = new URL(window.location.href)
+  if (!url.searchParams.has("puzzle")) return window.location.reload()
+  url.searchParams.delete("puzzle")
+  window.location.replace(url)
+}
+
 export function createCtrlView(): SimulatorView {
   return {
     id: "ctrl",
@@ -40,7 +48,8 @@ export function createCtrlView(): SimulatorView {
       // Set up fixtures UI if fixtures are provided
       if (ctx.fixtures && ctx.fixtureCategories.length > 0 && fixturesContainer) {
         // Clear any existing content (in case bind is called multiple times)
-        fixturesContainer.innerHTML = renderFixtureSelector(ctx.fixtureCategories, ctx.state.selectedCategory)
+        const folderLabel = ctx.mode === "repeatable" ? "Bucket" : "Category"
+        fixturesContainer.innerHTML = renderFixtureSelector(ctx.fixtureCategories, ctx.state.selectedCategory, folderLabel)
 
         const categorySelect = ctx.getElement<HTMLSelectElement>("#simulator-fixture-category")
         const puzzleSelect = ctx.getElement<HTMLSelectElement>("#simulator-fixture-puzzle")
@@ -75,7 +84,7 @@ export function createCtrlView(): SimulatorView {
             clearSimulatorOverrides()
             persistFixtureCategory(categorySelect.value)
             clearFixturePuzzle()
-            window.location.reload()
+            reloadOnPick()
           })
 
           // Puzzle change handler
@@ -83,7 +92,7 @@ export function createCtrlView(): SimulatorView {
             console.log("Simulator: Puzzle changed, reloading...", puzzleSelect.value)
             clearSimulatorOverrides()
             persistFixturePuzzle(puzzleSelect.value)
-            window.location.reload()
+            reloadOnPick()
           })
         }
       }

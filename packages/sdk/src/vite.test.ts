@@ -259,7 +259,7 @@ describe("generateSimulatorCode", () => {
     // fixtures load as raw strings so any text format reaches the game verbatim
     expect(code).toContain('query: "?raw"')
     expect(code).toContain('import: "default"')
-    expect(code).toContain("createSimulator({ fixtures })")
+    expect(code).toContain("createSimulator({ fixtures, pool, remixes })")
     expect(code).not.toContain("slug")
     expect(code).not.toContain("appBundle")
   })
@@ -299,8 +299,28 @@ describe("generateSimulatorCode", () => {
 
   it("disables fixtures when fixturesGlob is false", () => {
     const code = generateSimulatorCode({ fixturesGlob: false }, undefined)
-    expect(code).not.toContain("import.meta.glob")
     expect(code).not.toContain("fixtures")
+    expect(code).toContain("createSimulator({ pool, remixes })")
+  })
+
+  it("globs repeat play's pool the way the CLI uploads it, a folder per bucket, and every remix's folders", () => {
+    const code = generateSimulatorCode({}, undefined)
+    expect(code).toContain('const pool = import.meta.glob("/pool/*/*.{txt,json,toml}", { query: "?raw", import: "default", eager: true })')
+    expect(code).toContain(
+      'const remixes = import.meta.glob("/remixes/**/*.{txt,json,toml}", { query: "?raw", import: "default", eager: true })',
+    )
+  })
+
+  it("uses custom pool and remixes globs, and leaves either out when it's false", () => {
+    const custom = generateSimulatorCode({ poolGlob: "/deals/*/*.txt", remixesGlob: false }, undefined)
+    expect(custom).toContain('import.meta.glob("/deals/*/*.txt"')
+    expect(custom).not.toContain("remixes")
+    expect(custom).not.toContain("poolGlob")
+    expect(custom).toContain("createSimulator({ fixtures, pool })")
+
+    const none = generateSimulatorCode({ fixturesGlob: false, poolGlob: false, remixesGlob: false }, undefined)
+    expect(none).not.toContain("import.meta.glob")
+    expect(none).toContain("createSimulator({  })")
   })
 
   it("imports and calls plugin view factories", () => {

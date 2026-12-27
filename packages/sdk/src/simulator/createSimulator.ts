@@ -1,10 +1,10 @@
 import type { BootstrapGame, BootstrapGameData, MessagesReceived, MessagesSentFromEmbed } from "../types"
 import type { SimulatorConfig, SimulatorContext, SimulatorState, SimulatorView, TabName, FixtureImports } from "./types"
 import { simulatorStyles } from "./styles"
-import { createInitialState, persistCollapsed, persistCorner, persistTab } from "./state"
+import { createInitialState, getStoredFixtureCategory, persistCollapsed, persistCorner, persistTab, setSelectionScope } from "./state"
 import { attachCornerDrag } from "./cornerDrag"
 import { sendToGame, createMessageListener, createMessageLogger } from "./messaging"
-import { parseFixtures } from "./fixtures"
+import { drawPuzzle, modeLabel, poolKey, puzzleSources, readSimulatorMode, selectionScope } from "./modes"
 import { simulatorBuildMarker } from "./marker"
 import {
   createCtrlView,
@@ -30,6 +30,8 @@ export type { SimulatorConfig, FixtureImports }
 // Singleton instance state
 interface SimulatorInstance {
   updateFixtures: (fixtures: FixtureImports) => void
+  /** Swaps in new fixtures, pool or remixes, keeping whichever of them aren't given */
+  updateSources: (sources: Pick<SimulatorConfig, "fixtures" | "pool" | "remixes">) => void
   sendToGame: (type: any, data: any) => void
   loadPuzzle: () => Promise<any>
 }
@@ -44,6 +46,7 @@ function isEmbeddedInApp(): boolean {
 /** Inert instance returned when the simulator declines to boot (the app is the host). */
 const noopSimulatorInstance: SimulatorInstance = {
   updateFixtures: () => {},
+  updateSources: () => {},
   sendToGame: () => {},
   loadPuzzle: async () => null,
 }
@@ -84,6 +87,10 @@ const noopSimulatorInstance: SimulatorInstance = {
  * The fixtures folder structure should be: fixtures/puzzles/{category}/{puzzle}.{json,toml,...}
  * Fixtures are loaded as raw strings and passed to the game verbatim (any text format works; the game parses it).
  * This will show dropdowns in the Ctrl tab to select category and puzzle.
+ *
+ * Those are the daily. Repeat play's pool is `pool: import.meta.glob("./pool/*\/*.txt", …)`, opened with
+ * `?mode=repeatable`, and `remixes: import.meta.glob("./remixes/**\/*.txt", …)` holds each remix's own two folders,
+ * opened with `?remix=<slug>`. See docs/sdk/sdk-puzzle-data.mdx.
  */
 
 export function createSimulator(config: SimulatorConfig = {}): SimulatorInstance {
@@ -96,21 +103,38 @@ export function createSimulator(config: SimulatorConfig = {}): SimulatorInstance
     return noopSimulatorInstance
   }
 
-  console.log("[Simulator] createSimulator called with config:", { slug: config.slug, hasFixtures: !!config.fixtures })
+  console.log("[Simulator] createSimulator called with config:", {
+    slug: config.slug,
+    hasFixtures: !!config.fixtures,
+    hasPool: !!config.pool,
+    hasRemixes: !!config.remixes,
+  })
 
   // If instance already exists, update it with new config
   if (simulatorInstance) {
-    if (config.fixtures) {
+    if (config.fixtures || config.pool || config.remixes) {
       console.log("[Simulator] Instance already exists, updating fixtures")
-      simulatorInstance.updateFixtures(config.fixtures)
+      simulatorInstance.updateSources(config)
     }
     return simulatorInstance
   }
 
   const autoStart = config.autoStart ?? true
 
-  // Parse fixtures if provided
-  let fixtures = config.fixtures ? parseFixtures(config.fixtures) : null
+  // The URL picks the mode (a daily, or repeat play with ?mode=repeatable), a remix and a puzzle to start on, once per load
+  const urlMode = readSimulatorMode(window.location.search)
+  setSelectionScope(selectionScope(urlMode))
+  let sourceFiles: Pick<SimulatorConfig, "fixtures" | "pool" | "remixes"> = {
+    fixtures: config.fixtures,
+    pool: config.pool,
+    remixes: config.remixes,
+  }
+  // A problem (a remix or ?puzzle= that isn't there) is reported at READY: a page that calls createSimulator twice, as
+  // one with the Vite plugin and its own script does, only hands its folders over on the second call
+  let sources = puzzleSources(sourceFiles, urlMode)
+
+  // What the Ctrl tab picks between: the daily's fixtures, or repeat play's pool
+  let fixtures = sources.picker
   let fixtureCategories = fixtures ? Array.from(fixtures.keys()).sort() : []
 
   // Create views first so we can extract valid tab IDs
@@ -142,6 +166,14 @@ export function createSimulator(config: SimulatorConfig = {}): SimulatorInstance
 
   // Initialize state
   const state: SimulatorState = createInitialState(config, fixtureCategories, validTabIds)
+  // ?puzzle= outranks the puzzle picked last time; the Ctrl tab drops it from the URL when another is picked
+  const startOnURLPuzzle = () => {
+    if (!sources.start) return
+    state.selectedCategory = sources.start.folder
+    state.selectedPuzzle = sources.start.name
+  }
+  startOnURLPuzzle()
+  const label = modeLabel(urlMode)
 
   // SVG Icons for the header
   const icons = {
@@ -166,6 +198,7 @@ export function createSimulator(config: SimulatorConfig = {}): SimulatorInstance
       <div id="simulator-header">
         <span id="simulator-drag-handle" title="Drag to move to another corner">${icons.grip}</span>
         <span id="simulator-title">PUZZMO SIMULATOR</span>
+        ${label ? `<span id="simulator-mode">${escapeHTML(label)}</span>` : ""}
         <span class="header-sep">|</span>
         <div id="simulator-timer">--:--</div>
         <span class="header-sep">|</span>
@@ -321,6 +354,8 @@ export function createSimulator(config: SimulatorConfig = {}): SimulatorInstance
     }
 
     state.puzzleData = puzzleData
+    state.selectedCategory = category
+    state.selectedPuzzle = puzzleName ?? null
     console.log("Simulator: Puzzle loaded from fixtures", { category, puzzle: puzzleName })
     state.originalPuzzle = puzzleData
 
@@ -341,19 +376,26 @@ export function createSimulator(config: SimulatorConfig = {}): SimulatorInstance
     sendToGame(type, data, messageLogger)
   }
 
-  // Stands in for a pool: a bucket is a fixture category, and a key is fixtures/<category>/<name>
-  const drawFixturePuzzle = (request: MessagesSentFromEmbed["REQUEST_PUZZLE"]): MessagesReceived["PUZZLE_DATA"] => {
-    const categories = request.buckets?.length ? request.buckets : fixtureCategories
-    const missing = categories.find((category) => !fixtures?.get(category)?.size)
-    if (missing !== undefined || !categories.length)
-      return { nonce: request.nonce, error: `No fixtures in "${missing ?? ""}" to stand in for a pool`, failed: true }
+  // Answers REQUEST_PUZZLE from pool/. A game with no pool keeps the old stand-in, where a fixture category is a bucket
+  // and a key is fixtures/<category>/<name>.
+  const answerPuzzleRequest = (request: MessagesSentFromEmbed["REQUEST_PUZZLE"]): MessagesReceived["PUZZLE_DATA"] => {
+    if (sources.pool)
+      return drawPuzzle(sources.pool, sources.keyPrefix, request, urlMode.remix ? `remixes/${urlMode.remix}/pool/` : "pool/")
+    if (sources.fixtures) return drawPuzzle(sources.fixtures, "fixtures", request, "the fixtures standing in for a pool")
+    return { nonce: request.nonce, error: "There's no pool/ (or fixtures/) to draw a puzzle from", failed: true }
+  }
 
-    const keys = categories.flatMap((category) => [...fixtures!.get(category)!.keys()].map((name) => `fixtures/${category}/${name}`))
-    const unplayed = keys.filter((key) => !request.exclude?.includes(key))
-    const from = unplayed.length ? unplayed : keys
-    const pick = from[Math.floor(Math.random() * from.length)]
-    const [, category, ...name] = pick.split("/")
-    return { nonce: request.nonce, puzzle: { key: pick, puzzle: fixtures!.get(category)!.get(name.join("/")) } }
+  // The last puzzle handed over in repeat play, which a second READY starts on, the way Puzzmo does
+  let latestRepeatablePuzzle: { key: string; puzzle: string } | null = null
+  let answeredReady = false
+
+  // Repeat play's first puzzle: the one picked in the Ctrl tab (or ?puzzle=), null for a game that makes its own
+  const firstRepeatablePuzzle = async (): Promise<{ key: string; puzzle: string } | null> => {
+    if (state.appliedPuzzleOverride !== null) return { key: `${sources.keyPrefix}/data-tab`, puzzle: state.appliedPuzzleOverride }
+    if (!sources.pool) return null
+    const puzzle = await loadPuzzle()
+    const ref = { folder: state.selectedCategory ?? "", name: state.selectedPuzzle ?? "" }
+    return { key: poolKey(sources.keyPrefix, ref), puzzle }
   }
 
   // Update badge count for a tab
@@ -367,6 +409,7 @@ export function createSimulator(config: SimulatorConfig = {}): SimulatorInstance
   // Create context object for views
   const context: SimulatorContext = {
     state,
+    mode: urlMode.mode,
     getElement,
     sendToGame: wrappedSendToGame,
     logMessage: messageLogger.log,
@@ -526,6 +569,14 @@ export function createSimulator(config: SimulatorConfig = {}): SimulatorInstance
 
   // Handle READY message from game - send READY_DATA with puzzle
   const handleReady = async (appRuntimeContract: string) => {
+    if (sources.problem) {
+      container.querySelector("#simulator-mode")?.classList.add("problem")
+      updateStatus(`Error: ${sources.problem}`, "paused")
+      console.error(`Simulator: Not sending READY_DATA. ${sources.problem}`)
+      return
+    }
+    if (urlMode.mode === "repeatable") return handleRepeatableReady(appRuntimeContract)
+
     // A game built on an SDK from before "1.1" can't run without a session
     const sendSession = config.session !== false || appRuntimeContract === "1.0"
     if (!sendSession) console.log("Simulator: Sending READY_DATA without a session")
@@ -540,6 +591,33 @@ export function createSimulator(config: SimulatorConfig = {}): SimulatorInstance
       updateStatus("Sending READY_DATA...", "waiting")
       wrappedSendToGame("READY_DATA", readyData)
 
+      updateStatus("Waiting for game to load...", "waiting")
+    } catch (error) {
+      updateStatus(`Error: ${error}`, "paused")
+    }
+  }
+
+  // Repeat play boots with no session, the way puzzmo.com's useRepeatableGameReady does: a first puzzle from the pool
+  // and the round left open, which is never one here
+  const handleRepeatableReady = async (appRuntimeContract: string) => {
+    if (appRuntimeContract === "1.0")
+      console.warn("Simulator: Repeat play sends no session, which needs a game built on an SDK speaking runtime contract 1.1 or later")
+    updateStatus("Loading puzzle...", "waiting")
+
+    try {
+      const repeatablePuzzle = latestRepeatablePuzzle ?? (await firstRepeatablePuzzle())
+      const readyData: BootstrapGameData = {
+        ...createReadyData(null),
+        appRuntimeContract,
+        repeatable: true,
+        repeatablePuzzle,
+        // Absent on a second READY, as Puzzmo's would be out of date once the game has played
+        ...(answeredReady ? {} : { repeatableOpenRound: null }),
+      }
+      answeredReady = true
+
+      updateStatus("Sending READY_DATA...", "waiting")
+      wrappedSendToGame("READY_DATA", readyData)
       updateStatus("Waiting for game to load...", "waiting")
     } catch (error) {
       updateStatus(`Error: ${error}`, "paused")
@@ -621,7 +699,9 @@ export function createSimulator(config: SimulatorConfig = {}): SimulatorInstance
     if (type === "UPDATE_TABLE_GAME_STATE") console.log("Simulator: Table game state", data)
 
     if (type === "REQUEST_PUZZLE") {
-      wrappedSendToGame("PUZZLE_DATA", drawFixturePuzzle(data))
+      const answer = answerPuzzleRequest(data)
+      if ("puzzle" in answer && urlMode.mode === "repeatable") latestRepeatablePuzzle = answer.puzzle
+      wrappedSendToGame("PUZZLE_DATA", answer)
       return
     }
 
@@ -643,18 +723,25 @@ export function createSimulator(config: SimulatorConfig = {}): SimulatorInstance
   // Function to update fixtures after initial creation
   // Note: This is called when createSimulator is called again with fixtures
   // after the singleton was already created. We DON'T reload here - just update state.
-  const updateFixtures = (newFixtureImports: FixtureImports) => {
-    fixtures = parseFixtures(newFixtureImports)
-    fixtureCategories = Array.from(fixtures.keys()).sort()
+  const updateSources = (next: Pick<SimulatorConfig, "fixtures" | "pool" | "remixes">) => {
+    sourceFiles = {
+      fixtures: next.fixtures ?? sourceFiles.fixtures,
+      pool: next.pool ?? sourceFiles.pool,
+      remixes: next.remixes ?? sourceFiles.remixes,
+    }
+    sources = puzzleSources(sourceFiles, urlMode)
+    fixtures = sources.picker
+    fixtureCategories = fixtures ? Array.from(fixtures.keys()).sort() : []
     context.fixtures = fixtures
     context.fixtureCategories = fixtureCategories
 
     // Update state's selected category if it's not set or invalid
-    const storedCategory = localStorage.getItem("simulator-fixture-category")
+    const storedCategory = getStoredFixtureCategory()
     if (!state.selectedCategory || !fixtureCategories.includes(state.selectedCategory)) {
       state.selectedCategory =
         storedCategory && fixtureCategories.includes(storedCategory) ? storedCategory : (fixtureCategories[0] ?? null)
     }
+    startOnURLPuzzle()
 
     // Re-bind ctrl view to pick up new fixtures
     const ctrlView = views.find((v) => v.id === "ctrl")
@@ -665,13 +752,17 @@ export function createSimulator(config: SimulatorConfig = {}): SimulatorInstance
 
   // Store instance for subsequent calls
   simulatorInstance = {
-    updateFixtures,
+    updateFixtures: (newFixtures) => updateSources({ fixtures: newFixtures }),
+    updateSources,
     sendToGame: wrappedSendToGame,
     loadPuzzle,
   }
 
   return simulatorInstance
 }
+
+const escapeHTML = (text: string) =>
+  text.replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]!)
 
 /** The game the simulator stands in for, with placeholder IDs since nothing is stored */
 const simulatorGame: BootstrapGame = {

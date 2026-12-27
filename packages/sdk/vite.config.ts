@@ -1,7 +1,12 @@
 import { defineConfig } from "vite"
+import { readFileSync } from "fs"
 import { resolve } from "path"
 
+const { version } = JSON.parse(readFileSync(resolve(import.meta.dirname, "package.json"), "utf-8"))
+
 export default defineConfig({
+  // For the games index's footer (src/gamesIndex/vitePlugin.ts)
+  define: { __PUZZMO_SDK_VERSION__: JSON.stringify(version) },
   build: {
     lib: {
       entry: {

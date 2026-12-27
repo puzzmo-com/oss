@@ -1,4 +1,5 @@
 import type { GameSettingsUIComponents, HostContext, MessagesReceived, Theme, ThumbnailConfig } from "../types"
+import type { SimulatorMode } from "./modes"
 
 /** Raw fixture strings keyed by path from Vite's import.meta.glob (eager, ?raw). Each value is the file's text. */
 export type FixtureImports = Record<string, string | { default?: string }>
@@ -8,8 +9,16 @@ export interface SimulatorConfig {
   autoStart?: boolean
   /** Initial collapsed state (default: true) */
   collapsed?: boolean
-  /** Raw fixture strings from Vite's import.meta.glob (loaded with `?raw`); the game parses them itself */
+  /** Raw fixture strings from Vite's import.meta.glob (loaded with `?raw`); the game parses them itself. The daily's puzzles. */
   fixtures?: FixtureImports
+  /**
+   * Repeat play's pool, globbed from `pool/<bucket>/<n>.txt`: the folder `puzzmo repeat-play upload` sends. `?mode=repeatable`
+   * starts the game on one of these, and `sdk.requestPuzzle()` draws from them. Leave it out for a game that makes its own
+   * puzzles; requests are then answered from `fixtures`.
+   */
+  pool?: FixtureImports
+  /** Every file under `remixes/`: `remixes/<slug>/fixtures/…` and `remixes/<slug>/pool/…`, opened with `?remix=<slug>` */
+  remixes?: FixtureImports
   /** Game slug for API features (e.g. "crossword", "ribbit") */
   slug?: string
   /**
@@ -133,6 +142,8 @@ export interface MessageLogEntry {
 
 export interface SimulatorContext {
   state: SimulatorState
+  /** What the URL opened: a daily ("puzzle"), or repeat play with `?mode=repeatable`, where `fixtures` holds the pool */
+  mode: SimulatorMode
   getElement: <T extends HTMLElement>(selector: string) => T | null
   sendToGame: (type: keyof MessagesReceived, data: any) => void
   logMessage: (type: string, data: any, direction: "in" | "out") => void

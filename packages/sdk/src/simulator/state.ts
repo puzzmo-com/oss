@@ -220,8 +220,8 @@ function getStoredRenderContext(): ThumbnailConfig["renderContext"] {
 }
 
 export function createInitialState(config: SimulatorConfig, fixtureCategories: string[], validTabIds: string[]): SimulatorState {
-  const storedFixtureCategory = localStorage.getItem(storageKeys.fixtureCategory)
-  const storedFixturePuzzle = localStorage.getItem(storageKeys.fixturePuzzle)
+  const storedFixtureCategory = localStorage.getItem(selectionKey(storageKeys.fixtureCategory))
+  const storedFixturePuzzle = localStorage.getItem(selectionKey(storageKeys.fixturePuzzle))
   const storedHostContext = getStoredHostContext()
   // Seeded before anything else runs so the override is already in place when the game sends READY.
   const puzzleOverride = getSimulatorOverride("puzzle")
@@ -279,16 +279,33 @@ export function persistTheme(themeName: string): void {
   localStorage.setItem(storageKeys.theme, themeName)
 }
 
+let selectionScope = ""
+
+/**
+ * Keeps the puzzle picked in each mode and remix apart (see `selectionScope` in modes.ts). Set once, before the state is
+ * created; "" is the plain daily, which keeps the keys it always had.
+ */
+export function setSelectionScope(scope: string): void {
+  selectionScope = scope
+}
+
+const selectionKey = (key: string) => (selectionScope ? `${key}:${selectionScope}` : key)
+
 export function persistFixtureCategory(category: string): void {
-  localStorage.setItem(storageKeys.fixtureCategory, category)
+  localStorage.setItem(selectionKey(storageKeys.fixtureCategory), category)
 }
 
 export function persistFixturePuzzle(puzzle: string): void {
-  localStorage.setItem(storageKeys.fixturePuzzle, puzzle)
+  localStorage.setItem(selectionKey(storageKeys.fixturePuzzle), puzzle)
 }
 
 export function clearFixturePuzzle(): void {
-  localStorage.removeItem(storageKeys.fixturePuzzle)
+  localStorage.removeItem(selectionKey(storageKeys.fixturePuzzle))
+}
+
+/** The category picked last time in this mode, for when the fixtures change under a running simulator */
+export function getStoredFixtureCategory(): string | null {
+  return localStorage.getItem(selectionKey(storageKeys.fixtureCategory))
 }
 
 export function persistRenderHost(host: ThumbnailConfig["renderHost"]): void {

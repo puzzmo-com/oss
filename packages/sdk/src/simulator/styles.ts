@@ -98,6 +98,20 @@ export const simulatorStyles = `
     font-size: 10px;
     font-weight: bold;
   }
+  /* The mode and remix the URL opened, when it isn't the plain daily */
+  #simulator-mode {
+    margin-left: 8px;
+    padding: 1px 6px;
+    border: 1px solid var(--sim-border-light);
+    border-radius: 3px;
+    color: var(--sim-text);
+    font-size: 10px;
+    white-space: nowrap;
+  }
+  #simulator-mode.problem {
+    border-color: var(--sim-error);
+    color: var(--sim-error);
+  }
   #simulator-header-controls {
     display: flex;
     gap: 2px;

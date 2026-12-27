@@ -3,10 +3,12 @@ import { build } from "vite"
 import path from "path"
 import fs from "fs"
 import { bundleChecks, pageBundleLimits, type BundleLimits } from "./bundleChecks"
+import { isGamesIndexPage } from "./gamesIndex/page"
 import type { HostContext } from "./types"
 import type { HostContextPreset, SimulatorIntegrations } from "./simulator/types"
 
 export { puzzmoPico8, type PuzzmoPico8PluginOptions } from "./pico8/vitePlugin"
+export { puzzmoGamesIndex, type PuzzmoGamesIndexOptions } from "./gamesIndex/vitePlugin"
 
 export type PuzzmoSimulatorPluginOptions = {
   /** Whether to auto-start the game after READY (default: true) */
@@ -19,6 +21,19 @@ export type PuzzmoSimulatorPluginOptions = {
    * TOML, or a custom format) and delivered to the game verbatim, so the game parses them itself. Pass false to disable.
    */
   fixturesGlob?: string | false
+  /**
+   * Glob pattern for repeat play's pool, relative to the closest puzzmo.json like `fixturesGlob`. Defaults to
+   * `"/pool/*\/*.{txt,json,toml}"`, a folder per bucket holding numbered puzzles: the folder `puzzmo repeat-play upload`
+   * sends. The simulator starts on one with `?mode=repeatable`, and answers `sdk.requestPuzzle()` from them. Pass false to
+   * disable.
+   */
+  poolGlob?: string | false
+  /**
+   * Glob pattern for remixes' puzzles, relative to the closest puzzmo.json. Defaults to
+   * `"/remixes/**\/*.{txt,json,toml}"`: each remix has its own `remixes/<slug>/fixtures/` and `remixes/<slug>/pool/`,
+   * which the simulator opens with `?remix=<slug>`. Pass false to disable.
+   */
+  remixesGlob?: string | false
   /**
    * Whether READY_DATA carries a play session (default: true). Set to false to run the game the way
    * a host will for a mode with no puzzle. Ignored for games built on an SDK from before runtime contract "1.1".
@@ -125,17 +140,23 @@ export function resolveGameFromReferer(referer: string | undefined, games: Map<s
  * @internal
  */
 export function generateSimulatorCode(options: PuzzmoSimulatorPluginOptions, game: GameInfo | undefined): string {
-  const { fixturesGlob: fixturesOpt, viewFactories, ...config } = options
+  const { fixturesGlob: fixturesOpt, poolGlob: poolOpt, remixesGlob: remixesOpt, viewFactories, ...config } = options
   const fixturesGlob = fixturesOpt === false ? null : (fixturesOpt ?? "/fixtures/puzzles/**/*.{json,toml}")
+  // The daily's puzzles, then repeat play's and every remix's, each loaded the same way
+  const globs = {
+    fixtures: fixturesGlob,
+    pool: poolOpt === false ? null : (poolOpt ?? "/pool/*/*.{txt,json,toml}"),
+    remixes: remixesOpt === false ? null : (remixesOpt ?? "/remixes/**/*.{txt,json,toml}"),
+  }
 
   const lines = [`import { createSimulator } from "@puzzmo/sdk/simulator"`]
   for (const view of viewFactories ?? []) {
     lines.push(`import { ${view.export} } from ${JSON.stringify(view.module)}`)
   }
 
-  // Load fixtures as raw strings so any text format reaches the game verbatim; the game does its own parsing.
-  if (fixturesGlob) {
-    lines.push(`const fixtures = import.meta.glob(${JSON.stringify(fixturesGlob)}, { query: "?raw", import: "default", eager: true })`)
+  // Load puzzles as raw strings so any text format reaches the game verbatim; the game does its own parsing.
+  for (const [name, glob] of Object.entries(globs)) {
+    if (glob) lines.push(`const ${name} = import.meta.glob(${JSON.stringify(glob)}, { query: "?raw", import: "default", eager: true })`)
   }
 
   if (game?.appBundlePath) {
@@ -152,7 +173,7 @@ export function generateSimulatorCode(options: PuzzmoSimulatorPluginOptions, gam
   }
   const configEntries = Object.entries(simConfig).filter(([, v]) => v !== undefined)
   const configParts = configEntries.map(([k, v]) => `${k}: ${JSON.stringify(v)}`)
-  if (fixturesGlob) configParts.push("fixtures")
+  for (const [name, glob] of Object.entries(globs)) if (glob) configParts.push(name)
   // Loaded when the Pmmg tab opens, so a game page that never looks at it never imports it
   if (game?.pmmgBundlePath) configParts.push(`pmmgBundle: () => import(${JSON.stringify(game.pmmgBundlePath)})`)
   if (viewFactories?.length) configParts.push(`views: [${viewFactories.map((v) => `${v.export}()`).join(", ")}]`)
@@ -234,7 +255,9 @@ window.location.href = url.toString();
       })
     },
 
-    transformIndexHtml() {
+    transformIndexHtml(html) {
+      // The games index lists the games rather than being one
+      if (isGamesIndexPage(html)) return
       return [
         {
           tag: "script",
@@ -304,8 +327,12 @@ const stripBundleExt = (p: string) => p.replace(/\.[jt]sx?$/i, "")
 const viteRootPath = (viteRoot: string, file: string | null) =>
   file ? "/" + path.relative(viteRoot, file).split(path.sep).join("/") : null
 
-/** Returns the absolute path to the first matching extension under `dir`, or null. */
-const resolveBundleEntry = (dir: string, baseRelative: string): string | null => {
+/**
+ * Returns the absolute path to the first matching extension under `dir`, or null.
+ *
+ * @internal
+ */
+export const resolveBundleEntry = (dir: string, baseRelative: string): string | null => {
   // JSX last: a bundle written as JSX still needs the plain entry to win if both somehow exist.
   for (const ext of [".js", ".ts", ".tsx", ".jsx"]) {
     const candidate = path.join(dir, baseRelative + ext)

@@ -35,14 +35,14 @@ export function parseFixtures(fixtures: FixtureImports): Map<string, Map<string,
   return result
 }
 
-/** Render fixture selector HTML */
-export function renderFixtureSelector(categories: string[], selectedCategory: string | null): string {
+/** Render fixture selector HTML. A pool's folders are its buckets, so repeat play labels them that way. */
+export function renderFixtureSelector(categories: string[], selectedCategory: string | null, folderLabel = "Category"): string {
   if (categories.length === 0) return ""
 
   return `
     <div class="simulator-fixtures">
       <div class="simulator-field">
-        <label class="simulator-label">Category</label>
+        <label class="simulator-label">${folderLabel}</label>
         <select class="simulator-select" id="simulator-fixture-category">
           ${categories.map((cat) => `<option value="${cat}" ${cat === selectedCategory ? "selected" : ""}>${cat}</option>`).join("")}
         </select>
