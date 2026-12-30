@@ -45,6 +45,10 @@ The user's access tokens live in `~/.puzzmo/config.json` as `pzt-`-prefixed JWTs
 
 7. When they're happy and give you a date, pass it to `set_repeat_play` as `publicAt`. Everyone can play from then on, so never pick the date yourself. `notPublicBecause` lists anything still in the way.
 
+## Joining a genre
+
+Puzzmo's genres, such as `cards`, give a game the achievements that games of its kind share. `get_achievement_genres` says what each is for and which facts the server bundle has to report. If the user wants the game in one, pass `genres` to `set_repeat_play`. It replaces the whole list, so include any the game is already in.
+
 ## Changing a pool
 
 - **More puzzles**: add files to the same folder, carrying on the numbering, and run the same upload command again. Then call `use_repeat_play_pool_version` with that version again to take them in.
